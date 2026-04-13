@@ -23,7 +23,9 @@ from typing import List, Optional, Dict, Any, Tuple
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
-COORDINATES_DB = os.path.join(os.path.dirname(__file__), "..", "data", "databases", "coordinates.db")
+COORDINATES_DB = os.path.join(
+    os.path.dirname(__file__), "..", "data", "databases", "coordinates.db"
+)
 
 # Signals directory — sub-agents write completion events here; orchestrator polls
 SIGNALS_DIR = os.path.join(os.path.dirname(__file__), "signals")
@@ -2332,6 +2334,47 @@ class CoordinateStore:
                 ).fetchall()
         return [dict(r) for r in rows]
 
+    def _compute_context_coords(self, permanent, session_count):
+        """Compute context coordinate triple: [gate_progress, landmark_density, session_depth]."""
+        gate_progress = min(len(permanent) / 16.0, 1.0)
+        landmark_density = min(len(permanent) / 20.0, 1.0)
+        session_depth = min(session_count / 50.0, 1.0)
+        return f"[{gate_progress:.2f},{landmark_density:.2f},{session_depth:.2f}]"
+
+    def _compute_toolpath_coords(self):
+        """Compute toolpath coordinate pair: [w:max_weight, ev:total_events]."""
+        try:
+            summary = self.get_graph_summary()
+            total_ev = summary["total_events"]
+            routes = self.get_pheromone_routes(limit=1)
+            max_weight = routes[0]["weight"] if routes else 1.0
+        except Exception:
+            total_ev, max_weight = 0, 1.0
+        return f"[w:{max_weight:.1f},ev:{total_ev}]"
+
+    def _compute_topology_string(self):
+        """Compute topology primitive distribution string from file nodes."""
+        try:
+            with self._conn() as conn:
+                file_nodes = conn.execute(
+                    "SELECT file_path FROM file_nodes ORDER BY activation_count DESC LIMIT 30"
+                ).fetchall()
+            primitives: Dict[str, int] = {}
+            for fn in file_nodes:
+                p = self.classify_topology_primitive(fn["file_path"])
+                primitives[p] = primitives.get(p, 0) + 1
+        except Exception:
+            primitives = {}
+
+        return (
+            " | ".join(
+                f"{p.lower()}:{n}"
+                for p, n in sorted(primitives.items(), key=lambda x: -x[1])
+                if n > 0
+            )
+            or "immature"
+        )
+
     def get_semantic_header(self) -> str:
         """
         Generate the compact MYCELIUM: coordinate line — the mathematical
@@ -2351,47 +2394,9 @@ class CoordinateStore:
         permanent = self.get_landmarks(permanent_only=True)
         warnings = self.get_active_warnings(session_count)
 
-        # Context coordinates: [gate_progress, landmark_density, session_depth]
-        gate_progress = min(
-            len(permanent) / 16.0, 1.0
-        )  # 16 total landmarks across 3 gates
-        landmark_density = min(len(permanent) / 20.0, 1.0)
-        session_depth = min(session_count / 50.0, 1.0)
-        context_coords = (
-            f"[{gate_progress:.2f},{landmark_density:.2f},{session_depth:.2f}]"
-        )
-
-        # Toolpath: strongest compound edge + total events
-        try:
-            summary = self.get_graph_summary()
-            total_ev = summary["total_events"]
-            routes = self.get_pheromone_routes(limit=1)
-            max_weight = routes[0]["weight"] if routes else 1.0
-        except Exception:
-            total_ev, max_weight = 0, 1.0
-        toolpath_coords = f"[w:{max_weight:.1f},ev:{total_ev}]"
-
-        # Topology: count primitives across all file nodes
-        try:
-            with self._conn() as conn:
-                file_nodes = conn.execute(
-                    "SELECT file_path FROM file_nodes ORDER BY activation_count DESC LIMIT 30"
-                ).fetchall()
-            primitives: Dict[str, int] = {}
-            for fn in file_nodes:
-                p = self.classify_topology_primitive(fn["file_path"])
-                primitives[p] = primitives.get(p, 0) + 1
-        except Exception:
-            primitives = {}
-
-        topo_str = (
-            " | ".join(
-                f"{p.lower()}:{n}"
-                for p, n in sorted(primitives.items(), key=lambda x: -x[1])
-                if n > 0
-            )
-            or "immature"
-        )
+        context_coords = self._compute_context_coords(permanent, session_count)
+        toolpath_coords = self._compute_toolpath_coords()
+        topo_str = self._compute_topology_string()
 
         conf = min(0.20 + len(permanent) * 0.05, 0.95)
         w_count = len(warnings)
@@ -2454,11 +2459,10 @@ class CoordinateStore:
             print(f"Self-test failed: {e}")
             return False
 
-
-# ── Bootstrap-v2 Extensions ────────────────────────────────────────────────
-# These methods are added for IRIS/Kyudo compatibility.
-# get_semantic_header() is overridden to return the dict structure
-# that iris.py's generate_nbl() expects, instead of the compact string.
+    # ── Bootstrap-v2 Extensions ────────────────────────────────────────────────
+    # These methods are added for IRIS/Kyudo compatibility.
+    # get_semantic_header() is overridden to return the dict structure
+    # that iris.py's generate_nbl() expects, instead of the compact string.
 
     def get_connection(self):
         """Return a managed SQLite connection (for Kyudo compatibility)."""
@@ -2478,12 +2482,16 @@ class CoordinateStore:
             active_warnings = conn.execute(
                 "SELECT COUNT(*) as c FROM gradient_warnings "
                 "WHERE decay_session > ? OR decay_session IS NULL",
-                (session_count,)
+                (session_count,),
             ).fetchone()["c"]
             last_session_row = conn.execute(
                 "SELECT MAX(ended_at) as last FROM sessions WHERE ended_at IS NOT NULL"
             ).fetchone()
-            last_session = last_session_row["last"] if last_session_row and last_session_row["last"] else 0
+            last_session = (
+                last_session_row["last"]
+                if last_session_row and last_session_row["last"]
+                else 0
+            )
         decay_overdue = (now - last_session) > 86400 if last_session else False
         return {
             "active_warnings": active_warnings,
@@ -2542,7 +2550,9 @@ class CoordinateStore:
         # Work items
         try:
             with self._conn() as conn:
-                wi_total = conn.execute("SELECT COUNT(*) as c FROM work_items").fetchone()["c"]
+                wi_total = conn.execute(
+                    "SELECT COUNT(*) as c FROM work_items"
+                ).fetchone()["c"]
                 wi_done = conn.execute(
                     "SELECT COUNT(*) as c FROM work_items WHERE status = 'complete'"
                 ).fetchone()["c"]
@@ -2558,12 +2568,20 @@ class CoordinateStore:
             edge_count = summary["graph_edges"]
             routes = self.get_pheromone_routes(limit=3)
             max_weight = routes[0]["weight"] if routes else 1.0
-            avg_weight = sum(r["weight"] for r in routes) / len(routes) if routes else 1.0
+            avg_weight = (
+                sum(r["weight"] for r in routes) / len(routes) if routes else 1.0
+            )
         except Exception:
             edge_count, max_weight, avg_weight = 0, 1.0, 1.0
 
         # Topology distribution
-        topology = {"core": 0, "acquisition": 0, "exploration": 0, "evolution": 0, "orbit": 0}
+        topology = {
+            "core": 0,
+            "acquisition": 0,
+            "exploration": 0,
+            "evolution": 0,
+            "orbit": 0,
+        }
         try:
             with self._conn() as conn:
                 file_nodes = conn.execute(
@@ -2591,7 +2609,9 @@ class CoordinateStore:
             domain_conf = domain_row["confidence"] if domain_row else 0.10
             toolpath_conf = toolpath_row["confidence"] if toolpath_row else 0.10
             system_conf = min(0.20 + len(permanent_landmarks) * 0.05, 0.95)
-            coordinates = [{"space": r["space"], "confidence": r["confidence"]} for r in coords]
+            coordinates = [
+                {"space": r["space"], "confidence": r["confidence"]} for r in coords
+            ]
         except Exception:
             domain_conf = toolpath_conf = system_conf = 0.10
             coordinates = []
@@ -2613,7 +2633,9 @@ class CoordinateStore:
             project_count = len(projects)
             bridges = self.get_landmark_bridges()
             bridge_count = len(bridges)
-            cross_conf = sum(b.get("confidence", 0.0) for b in bridges) / max(bridge_count, 1)
+            cross_conf = sum(b.get("confidence", 0.0) for b in bridges) / max(
+                bridge_count, 1
+            )
         except Exception:
             project_count = bridge_count = 0
             cross_conf = 0.0
@@ -2622,18 +2644,26 @@ class CoordinateStore:
         try:
             gate = min(len(permanent_landmarks) // 4 + 1, 4)
             mycelium = (
-                f"MYCELIUM: context:[{min(len(permanent_landmarks)/16.0,1.0):.2f},"
-                f"{min(len(permanent_landmarks)/20.0,1.0):.2f},"
-                f"{min(session_count/50.0,1.0):.2f}]@gate{gate} "
-                f"| toolpath:[w:{max_weight:.1f},ev:{summary.get('total_events',0)}] "
+                f"MYCELIUM: context:[{min(len(permanent_landmarks) / 16.0, 1.0):.2f},"
+                f"{min(len(permanent_landmarks) / 20.0, 1.0):.2f},"
+                f"{min(session_count / 50.0, 1.0):.2f}]@gate{gate} "
+                f"| toolpath:[w:{max_weight:.1f},ev:{summary.get('total_events', 0)}] "
                 f"| confidence:{system_conf:.2f}"
             )
         except Exception:
             mycelium = f"MYCELIUM: confidence:{system_conf:.2f}"
 
         return {
-            "work_items": {"total": wi_total, "completed": wi_done, "active": wi_active},
-            "edges": {"max_weight": max_weight, "avg_weight": avg_weight, "count": edge_count},
+            "work_items": {
+                "total": wi_total,
+                "completed": wi_done,
+                "active": wi_active,
+            },
+            "edges": {
+                "max_weight": max_weight,
+                "avg_weight": avg_weight,
+                "count": edge_count,
+            },
             "warnings": {
                 "active": len(active_warnings),
                 "severity": min(len(active_warnings) / 10.0, 1.0),
