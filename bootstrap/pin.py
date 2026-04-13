@@ -262,13 +262,67 @@ def cmd_count(store: CoordinateStore, args) -> None:
 
 
 def cmd_search(store: CoordinateStore, args) -> None:
+    """Search PiNs with optional date-range filtering."""
     results = store.search_pins(
         args.search, limit=args.limit, validate=not args.no_validate
     )
     if not results:
         print(f"No PiNs matching '{args.search}'.")
         return
-    print(f"PiN SEARCH: '{args.search}' — {len(results)} result(s)")
+
+    # Apply date-range filtering if specified
+    if args.from_date or args.to_date:
+        from datetime import datetime
+
+        filtered = []
+        for p in results:
+            created_raw = p.get("created_at", 0)
+            try:
+                created_ts = float(created_raw) if created_raw else 0
+                created_dt = datetime.fromtimestamp(created_ts)
+            except (ValueError, TypeError, OSError):
+                continue  # Skip PiNs with invalid timestamps
+
+            if args.from_date:
+                try:
+                    from_dt = datetime.strptime(args.from_date, "%Y-%m-%d")
+                except ValueError:
+                    print(
+                        f"ERROR: Invalid --from date format: {args.from_date}. Use YYYY-MM-DD."
+                    )
+                    return
+                if created_dt < from_dt:
+                    continue
+
+            if args.to_date:
+                try:
+                    to_dt = datetime.strptime(args.to_date, "%Y-%m-%d")
+                except ValueError:
+                    print(
+                        f"ERROR: Invalid --to date format: {args.to_date}. Use YYYY-MM-DD."
+                    )
+                    return
+                if created_dt > to_dt:
+                    continue
+
+            filtered.append(p)
+        results = filtered
+
+    if not results:
+        date_info = ""
+        if args.from_date:
+            date_info += f" from {args.from_date}"
+        if args.to_date:
+            date_info += f" to {args.to_date}"
+        print(f"No PiNs matching '{args.search}'{date_info}.")
+        return
+
+    date_info = ""
+    if args.from_date:
+        date_info += f" from {args.from_date}"
+    if args.to_date:
+        date_info += f" to {args.to_date}"
+    print(f"PiN SEARCH: '{args.search}'{date_info} — {len(results)} result(s)")
     print()
     for p in results:
         perm_flag = " ★" if p["is_permanent"] else ""
@@ -435,6 +489,18 @@ def main():
     parser.add_argument("--list", action="store_true", help="List PiNs")
     parser.add_argument(
         "--search", metavar="QUERY", help="Search PiNs by title/content/tags/file_refs"
+    )
+    parser.add_argument(
+        "--from",
+        dest="from_date",
+        metavar="YYYY-MM-DD",
+        help="With --search, only show PiNs created on or after this date",
+    )
+    parser.add_argument(
+        "--to",
+        dest="to_date",
+        metavar="YYYY-MM-DD",
+        help="With --search, only show PiNs created on or before this date",
     )
     parser.add_argument(
         "--recent",
