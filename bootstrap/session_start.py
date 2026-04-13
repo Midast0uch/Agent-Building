@@ -134,6 +134,10 @@ def generate_nbl(state: Dict[str, Any]) -> str:
 
     Each vector spec is (section_key, [(field, scale), ...]).
     Scale is a multiplier applied before encoding (e.g., 100 for 0-1 floats).
+
+    Error handling: gracefully handles None/missing state sections,
+    non-numeric field values, and unexpected exceptions by falling back
+    to zeros rather than crashing the NBL encoder.
     """
     # Declarative vector specification: (section, [(field, scale), ...])
     VECTOR_SPEC = [
@@ -151,14 +155,31 @@ def generate_nbl(state: Dict[str, Any]) -> str:
 
     vectors = []
     for section, fields in VECTOR_SPEC:
-        section_data = state.get(section, {})
-        values = []
-        for field, scale in fields:
-            if field == "_reserved":
-                values.append(0)
-            else:
-                values.append(section_data.get(field, 0) * scale)
-        vectors.append(_encode_3digit(*values))
+        try:
+            section_data = state.get(section, {})
+            if section_data is None:
+                section_data = {}
+            values = []
+            for field, scale in fields:
+                if field == "_reserved":
+                    values.append(0)
+                else:
+                    raw_val = section_data.get(field, 0)
+                    # Handle None or non-numeric values gracefully
+                    if raw_val is None:
+                        raw_val = 0
+                    try:
+                        numeric_val = float(raw_val) * scale
+                    except (ValueError, TypeError):
+                        log(
+                            f"NBL encoding: non-numeric value for {section}.{field}: {raw_val}, defaulting to 0"
+                        )
+                        numeric_val = 0
+                    values.append(numeric_val)
+            vectors.append(_encode_3digit(*values))
+        except Exception as e:
+            log(f"NBL encoding error in section '{section}': {e}, using zeros")
+            vectors.append(_encode_3digit(0, 0, 0))
 
     # Flatten all vectors into a single list
     flat = []
