@@ -69,7 +69,11 @@ The agent thinks WITH the DB because context appears when relevant, not because 
 - [x] Run baseline experiments with local model (3 experiments)
 - [x] Run experiments with MiniMax M2.5 (3 experiments: Task A, B, C)
 - [x] Record results as PiNs
-- [ ] Iterate overnight: keep improvements, discard regressions
+- [x] Exp 7: Task-completion workflow in AGENT.md (completion improved)
+- [x] Exp 8: Compression nudge in messages.transform hook
+- [x] Exp 9: Context-specific suggested_next in MCP responses
+- [x] Exp 10: Gradient warning correction_rate test (correction_rate=1.0)
+- [ ] Continue iterating: test compress_rate with nudge in live session
 
 ---
 
