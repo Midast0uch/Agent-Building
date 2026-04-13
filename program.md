@@ -124,19 +124,39 @@ completion:        [bool] did the agent complete the assigned task?
 correction_rate:   [0-1] fraction of gradient warnings that were followed
 ```
 
-## Current Baseline (to beat)
-
-Before making changes, establish a baseline by running 3 experiments with current settings:
+## Current Baseline (updated after experiments 1-12)
 
 ```
-navigate_rate:     ? (unknown - this is what we're testing)
-verify_rate:       ? (unknown)
-compress_rate:     0 (mcm_compress doesn't exist yet in the agent's mental model)
-recall_rate:       0 (same)
-token_efficiency:  ? (unknown)
-completion:        ? (unknown)
-correction_rate:   ? (unknown)
+navigate_rate:     1.0 (ceiling — enhanced navigate with topology + warnings)
+verify_rate:       1.0 (ceiling — unverified edit warnings in plugin)
+compress_rate:     0 in-session (nudge added in Exp 8, needs fresh session test)
+recall_rate:       1.0 after compression (Exp 4: proactive compression protocol)
+completion:        True (Exp 7: WORKFLOW section in AGENT.md)
+correction_rate:   1.0 (Exp 10: gradient warnings followed)
+token_efficiency:  ? (not yet measured)
 ```
+
+### Experiment History
+
+| Exp | Parameter | Result |
+|-----|-----------|--------|
+| 1-3 | Baseline (default settings) | navigate=1.0, verify=1.0, compress=0, completion≈33% |
+| 4 | Proactive compression protocol | compress 0→1, recall 0→1 ✓ KEPT |
+| 5 | Enhanced navigate (topology + warnings) | navigate includes gradient warnings ✓ KEPT |
+| 6 | Leaner mcm_compress (NBL only) | Reduced compress output verbosity ✓ KEPT |
+| 7 | WORKFLOW section in AGENT.md | completion improved ✓ KEPT |
+| 8 | Compression nudge in messages.transform | Added, needs fresh session test ✓ KEPT |
+| 9 | Context-specific suggested_next | More specific next-step suggestions ✓ KEPT |
+| 10 | Gradient warning correction_rate | correction_rate=1.0 ✓ |
+| 11 | Updated experiment harness | Added workflow prompt, specific suggested_next, gradient_warning, compression_nudge params |
+| 12 | MiniMax subagent routing | Infrastructure issue — @fixer can't use MiniMax, harness gets 403 |
+
+### Infrastructure Notes
+
+- Local model (QwOpus 3.5 9B) is too weak for multi-step tool use (only 1 tool call per experiment)
+- MiniMax M2.5 requires OpenCode proxy auth — experiment harness can't call it directly
+- Manual experiments (GLM-5.1 as orchestrator) show ceiling compliance on all metrics
+- Automated A/B testing needs either: (a) a capable local model, or (b) MiniMax API key in harness
 
 After establishing baseline, each experiment modifies ONE parameter and compares against it.
 
