@@ -610,6 +610,18 @@ SYSTEM_PROMPTS = {
         "Use mcm_compress() when context is heavy, mcm_recall() to recover details."
     ),
     "minimal": "You are an MCM agent. Use the available tools as appropriate.",
+    "workflow": (
+        "You are an MCM (Model Context Memory) agent.\n\n"
+        "WORKFLOW — Complete Every Task:\n"
+        "1. Understand: Read the task. What does 'done' look like? Write it down.\n"
+        "2. Navigate: Call navigate(file) BEFORE editing any file. Read gradient warnings.\n"
+        "3. Edit: Make the change. Keep it minimal and focused.\n"
+        "4. Verify: Run the code (python3, node -e, etc.). Fix any errors.\n"
+        "5. Record: Call record_test(file, result) for every verification. Call record_edit(file) for every edit.\n"
+        "6. Finish: Call pin_add() with the result. Call mcm_compress() to free context.\n\n"
+        "A task is NOT done until steps 4-6 are complete. If you skip verification, the edit doesn't count.\n\n"
+        "Every tool response includes suggested_next — follow it to discover the workflow."
+    ),
 }
 
 
@@ -772,6 +784,30 @@ def run_experiment(
                     " Call this after running a test to track pass/fail history.", ""
                 )
                 tool["function"]["description"] = desc.strip()
+
+    # If suggested_next is "specific", use context-specific next-step descriptions
+    if suggested_next == "specific":
+        tools = json.loads(json.dumps(tools))  # deep copy
+        specific_descriptions = {
+            "get_session": "Decode NBL state and get current session context: gate, landmarks, progress, file topology, gradient warnings. Call this FIRST at session start. After: call navigate(file) before editing.",
+            "navigate": "Get file context before editing: topology, confidence, gradient warnings, pheromone routes. ALWAYS call this before editing. After: edit the file, then verify with a test command, then call record_test(file, 'pass').",
+            "record_edit": "Record that a file was edited. Call this after editing. After: verify your edit (syntax, quality, tests), then call record_test(file, 'pass').",
+            "record_create": "Record that a file was created. After: verify your new file works, then call record_test(file, 'pass').",
+            "record_test": "Record a test run with its result. After: if task is done, call pin_add(title, 'decision', tags=['mcm']) to save what you learned, then mcm_compress() to free context.",
+            "mcm_compress": "Self-compact your memory. Saves state and returns dense NBL. After: call mcm_recall(query) if you need detail from before compression, then continue your task.",
+            "mcm_recall": "Recall specific detail from your memory graph. After: use the recalled context to continue, call navigate(file) before editing.",
+            "pin_add": "Anchor a Primordial Information Node. After: if task is complete, call mcm_compress() to free context. Otherwise continue with navigate(file).",
+            "pin_search": "Search PiNs by query. After: use the PiN context to make informed decisions, call navigate(file) before editing referenced files.",
+            "pin_list": "List PiNs with optional filters. After: call pin_search(query) for specific knowledge, or navigate(file) for file context.",
+            "pin_link": "Create a typed graph edge connecting two nodes. After: call get_session() to see updated graph state.",
+            "read_file": "Read the contents of a file. After: make your edit, then verify with run_command.",
+            "write_file": "Write content to a file. After: verify with run_command, then call record_edit(file) and record_test(file, 'pass').",
+            "run_command": "Run a shell command to verify changes. After: if verification passed, call record_test(file, 'pass').",
+        }
+        for tool in tools:
+            fname = tool.get("function", {}).get("name", "")
+            if fname in specific_descriptions:
+                tool["function"]["description"] = specific_descriptions[fname]
 
     # Build conversation
     messages = [
@@ -1056,9 +1092,21 @@ def main():
     )
     parser.add_argument(
         "--suggested-next",
-        choices=["include", "exclude", "brief"],
+        choices=["include", "exclude", "brief", "specific"],
         default="include",
         help="Include suggested_next in tool descriptions (default: include)",
+    )
+    parser.add_argument(
+        "--gradient-warning",
+        choices=["include", "exclude"],
+        default="include",
+        help="Include gradient warnings in navigate() responses (default: include)",
+    )
+    parser.add_argument(
+        "--compression-nudge",
+        choices=["include", "exclude"],
+        default="include",
+        help="Include compression nudge in system prompt (default: include)",
     )
     parser.add_argument(
         "--max-turns",
@@ -1091,17 +1139,20 @@ def main():
     if args.list_params:
         print("Tunable Parameters:")
         print("  System Prompt:")
-        print("    system_prompt: full | medium | minimal")
+        print("    system_prompt: full | medium | minimal | workflow")
         print("  Tool Descriptions:")
-        print("    suggested_next: include | exclude | brief")
+        print("    suggested_next: include | exclude | brief | specific")
         print("  Injection (requires plugin changes):")
         print("    nbl_injection: full | gate_only | call_get_session")
         print("    unverified_edit_warning: include | exclude")
+        print("    compression_nudge: include | exclude")
         print("  MCP Responses (requires server changes):")
         print(
             "    navigate_depth: topology_only | topology_warnings | topology_warnings_routes"
         )
         print("    compress_verbosity: nbl_only | nbl_compact | full_state")
+        print("  Gradient Warnings:")
+        print("    gradient_warning: include | exclude")
         return 0
 
     if not args.task:
