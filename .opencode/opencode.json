@@ -1,0 +1,59 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "file:///mnt/c/Users/midas/.opencode/plugin/bootstrap.ts",
+    "oh-my-opencode-slim"
+  ],
+  "mcp": {
+    "bootstrap": {
+      "type": "local",
+      "command": ["node", "/mnt/c/Users/midas/.opencode/mcp-server/index.js"],
+      "enabled": true,
+      "environment": {
+        "WORKSPACE_ROOT": "/mnt/c/Users/midas/Agent"
+      }
+    }
+  },
+  "provider": {
+    "lmstudio": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LM Studio (local)",
+      "options": {
+        "baseURL": "http://192.168.0.32:1234/v1",
+        "apiKey": "lm-studio"
+      },
+      "models": {
+        "qwopus3.5-9b-v3": {
+          "name": "QwOpus 3.5 9B v3 (local — tool executor)"
+        },
+        "nvidia-nemotron-3-nano-4b": {
+          "name": "NVIDIA Nemotron 3 Nano 4B (local)"
+        },
+        "qwen3.5-9b": {
+          "name": "qwen3.5-9b (local)"
+        },
+        "gemma-4-26b-a4b-it": {
+          "name": "Gemma 4 26B A4B IT (local)"
+        }
+      }
+    },
+    "opencode-go": {
+      "models": {
+        "minimax-m2.5": {
+          "name": "MiniMax M2.5 (tool executor)"
+        }
+      }
+    }
+  },
+  "permission": {
+    "edit": "allow",
+    "bash": "allow",
+    "webfetch": "allow",
+    "grep": "allow",
+    "glob": "allow",
+    "list": "allow",
+    "skill": "allow",
+    "todowrite": "allow",
+    "question": "allow"
+  }
+}

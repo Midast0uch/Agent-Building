@@ -1,0 +1,22 @@
+# npm cache leak (WSL path issue)
+C:\Users/
+
+# npm
+node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# IRIS coordinate database (runtime, machine-specific)
+data/databases/
+bootstrap/__pycache__/
+bootstrap/debug.log
+bootstrap/signals/
+bootstrap/coordinates.db.backup
+
+# Session cache
+.session_edits_cache.json
