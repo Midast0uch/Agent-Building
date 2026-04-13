@@ -36,10 +36,45 @@ DATABASE_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates
 
 DEFAULT_BASE_URL = "http://192.168.0.32:1234/v1"
 DEFAULT_MODEL = "qwopus3.5-9b-v3"
-MINIMAX_BASE_URL = "https://opencode.ai/zen/go/v1"
 MINIMAX_MODEL = "minimax-m2.5"
 MAX_TURNS = 15  # Maximum tool call turns before stopping
 MAX_TOKENS = 512  # Max tokens per model response
+
+# Load OpenCode Go API credentials from .env file (gitignored, never committed)
+# This key routes through OpenCode's proxy to access MiniMax M2.5
+_OPENCODE_API_KEY = None
+_OPENCODE_BASE_URL = None
+
+
+def _load_minimax_credentials():
+    """Load OpenCode Go API credentials from .env file.
+    These credentials route through OpenCode's proxy to access MiniMax M2.5."""
+    global _OPENCODE_API_KEY, _OPENCODE_BASE_URL
+    if _OPENCODE_API_KEY is not None:
+        return  # Already loaded
+
+    # Try .env file in workspace root
+    env_path = os.path.join(script_dir, "..", ".env")
+    if os.path.exists(env_path):
+        with open(env_path, "r") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip()
+                    if key == "OPENCODE_API_KEY":
+                        _OPENCODE_API_KEY = value
+                    elif key == "OPENCODE_BASE_URL":
+                        _OPENCODE_BASE_URL = value
+
+    # Fall back to environment variables
+    if not _OPENCODE_API_KEY:
+        _OPENCODE_API_KEY = os.environ.get("OPENCODE_API_KEY", "")
+    if not _OPENCODE_BASE_URL:
+        _OPENCODE_BASE_URL = os.environ.get(
+            "OPENCODE_BASE_URL", "https://opencode.ai/zen/go/v1"
+        )
 
 
 def call_lm_studio(
@@ -50,14 +85,52 @@ def call_lm_studio(
     max_tokens: int = MAX_TOKENS,
 ) -> Dict:
     """Call LM Studio or MiniMax chat completion API.
-    Routes MiniMax models through OpenCode's proxy automatically."""
+    Routes MiniMax models through the MiniMax API directly (with .env credentials)."""
     import urllib.request
     import urllib.error
 
-    # Route MiniMax models through OpenCode's proxy
+    # Route MiniMax models through the OpenCode Go proxy
     if model == MINIMAX_MODEL:
-        base_url = MINIMAX_BASE_URL
+        _load_minimax_credentials()
+        base_url = _OPENCODE_BASE_URL or "https://opencode.ai/zen/go/v1"
+        api_key = _OPENCODE_API_KEY or ""
 
+        data = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+        }
+        if tools:
+            data["tools"] = tools
+
+        req = urllib.request.Request(
+            f"{base_url}/chat/completions",
+            data=json.dumps(data).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": "opencode-cli/1.0",
+            },
+        )
+
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+                # Normalize usage field — OpenCode proxy may use different keys
+                if "usage" in result and result["usage"] is not None:
+                    usage = result["usage"]
+                    if "prompt_tokens" not in usage and "input_tokens" in usage:
+                        usage["prompt_tokens"] = usage["input_tokens"]
+                    if "completion_tokens" not in usage and "output_tokens" in usage:
+                        usage["completion_tokens"] = usage["output_tokens"]
+                return result
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            return {"error": f"HTTP {e.code}: {body[:200]}"}
+        except Exception as e:
+            return {"error": str(e)}
+
+    # Default: LM Studio (local, no auth needed)
     data = {
         "model": model,
         "messages": messages,
@@ -74,7 +147,15 @@ def call_lm_studio(
 
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            result = json.loads(resp.read().decode("utf-8"))
+            # Normalize usage field — different providers may use different keys
+            if "usage" in result and result["usage"] is not None:
+                usage = result["usage"]
+                if "prompt_tokens" not in usage and "input_tokens" in usage:
+                    usage["prompt_tokens"] = usage["input_tokens"]
+                if "completion_tokens" not in usage and "output_tokens" in usage:
+                    usage["completion_tokens"] = usage["output_tokens"]
+            return result
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
         return {"error": f"HTTP {e.code}: {body[:200]}"}
@@ -882,6 +963,7 @@ def run_experiment(
             "content": message.get("content", ""),
             "tool_calls": [],
         }
+        pending_tool_responses = []  # Collect tool responses to add after assistant message
 
         for tc in tool_calls:
             func = tc.get("function", {})
@@ -943,7 +1025,7 @@ def run_experiment(
             tool_output = execute_tool_call(tool_name, tool_args)
             print(f"    → {tool_output[:100]}...")
 
-            # Build tool response message
+            # Build tool_calls entry for the assistant message
             assistant_msg["tool_calls"].append(
                 {
                     "id": tc.get("id", f"call_{turn}_{len(tool_calls)}"),
@@ -955,7 +1037,9 @@ def run_experiment(
                 }
             )
 
-            messages.append(
+            # Collect tool responses to add AFTER the assistant message
+            # (OpenAI format requires: assistant → tool, not tool → assistant)
+            pending_tool_responses.append(
                 {
                     "role": "tool",
                     "tool_call_id": tc.get("id", f"call_{turn}_{len(tool_calls)}"),
@@ -963,8 +1047,12 @@ def run_experiment(
                 }
             )
 
-        # Add assistant message with tool calls
+        # Add assistant message with tool calls FIRST
         messages.append(assistant_msg)
+
+        # Then add all tool responses (correct OpenAI message ordering)
+        for tool_response in pending_tool_responses:
+            messages.append(tool_response)
 
         # Check if model indicated completion in reasoning
         reasoning = message.get("reasoning_content", "")

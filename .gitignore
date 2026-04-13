@@ -20,3 +20,10 @@ bootstrap/coordinates.db.backup
 
 # Session cache
 .session_edits_cache.json
+
+# Secrets — NEVER commit these
+.env
+.env.*
+secrets/
+*.secret
+*.key
