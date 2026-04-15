@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Opencode-DCP/opencode-dynamic-context-pruning/master/dcp.schema.json",
+  "enabled": true,
+  "debug": false,
+  "pruneNotification": "minimal",
+
+  "compress": {
+    "enabled": true,
+    "permission": "allow",
+    "mode": "range",
+    "summaryBuffer": true,
+    "maxContextLimit": 999999,
+    "minContextLimit": 999999,
+    "nudgeFrequency": 999,
+    "iterationNudgeThreshold": 999,
+    "nudgeForce": "soft",
+    "showCompression": false,
+    "protectUserMessages": true,
+    "protectedTools": [
+      "navigate",
+      "get_session",
+      "mcm_compress",
+      "mcm_recall",
+      "pin_add",
+      "pin_search",
+      "pin_list",
+      "pin_link",
+      "record_edit",
+      "record_test",
+      "record_create",
+      "bootstrap_get_session",
+      "bootstrap_navigate",
+      "bootstrap_record_edit",
+      "bootstrap_record_test"
+    ]
+  },
+
+  "turnProtection": {
+    "enabled": true,
+    "turns": 6
+  },
+
+  "strategies": {
+    "deduplication": {
+      "enabled": true,
+      "protectedTools": [
+        "navigate",
+        "get_session",
+        "mcm_compress",
+        "mcm_recall",
+        "pin_add",
+        "pin_search",
+        "pin_list",
+        "pin_link",
+        "record_edit",
+        "record_test",
+        "record_create",
+        "bootstrap_get_session",
+        "bootstrap_navigate",
+        "bootstrap_record_edit",
+        "bootstrap_record_test"
+      ]
+    },
+    "purgeErrors": {
+      "enabled": true,
+      "turns": 4,
+      "protectedTools": [
+        "navigate",
+        "get_session",
+        "mcm_compress",
+        "mcm_recall"
+      ]
+    }
+  },
+
+  "commands": {
+    "enabled": true,
+    "protectedTools": [
+      "navigate",
+      "get_session",
+      "mcm_compress",
+      "mcm_recall",
+      "pin_add",
+      "pin_search",
+      "pin_list",
+      "pin_link",
+      "record_edit",
+      "record_test",
+      "record_create"
+    ]
+  },
+
+  "protectedFilePatterns": [
+    "bootstrap/coordinates.py",
+    "bootstrap/session_start.py",
+    "bootstrap/pin.py",
+    "data/coordinates.db"
+  ]
+}

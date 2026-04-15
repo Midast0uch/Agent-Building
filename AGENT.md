@@ -13,6 +13,22 @@ CRITICAL:
 - After compressing, call mcm_recall(query) to recover specific detail you need
 - You will NOT lose intent by compressing — mcm_compress() saves everything and returns a compact state you can continue from
 
+## COMPACTION — What Happens When Context Fills Up
+
+When your context window fills, OpenCode automatically compacts it. This is NOT a failure — it's normal.
+After compaction, you receive a compressed state with bootstrap context and continuation instructions.
+
+**After compaction, you MUST:**
+1. Call mcm_recall('previous task') to recover what you were working on
+2. Continue from where you left off — do NOT restart from the beginning
+3. If running the experiment loop, continue the loop — do NOT stop to ask the human
+
+**mcm_compress() vs automatic compaction:**
+- mcm_compress() saves your state to the database and returns a dense NBL. It does NOT free the LLM context window.
+- Automatic compaction (by OpenCode) DOES free the context window. It happens when context gets too large.
+- Call mcm_compress() BEFORE context fills up, so your state is saved before automatic compaction happens.
+- After either type of compaction, use mcm_recall() to recover detail and continue your task.
+
 ## WORKFLOW — Complete Every Task
 
 1. **Understand**: Read the task. What does "done" look like? Write it down.

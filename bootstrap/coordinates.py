@@ -328,6 +328,24 @@ CREATE INDEX IF NOT EXISTS idx_pin_links_source     ON pin_links(source_type, so
 CREATE INDEX IF NOT EXISTS idx_pin_links_target     ON pin_links(target_type, target_id);
 CREATE INDEX IF NOT EXISTS idx_bridges_local        ON landmark_bridges(local_landmark_id);
 CREATE INDEX IF NOT EXISTS idx_bridges_remote_inst  ON landmark_bridges(remote_instance_id);
+
+-- ── Checkpoints ──────────────────────────────────────────────────────────
+-- mcm_compress v2: one checkpoint per session, overwrites previous.
+-- No PiN spam — checkpoints are separate from the knowledge graph.
+-- When OpenCode compacts context, the session.compacting hook loads
+-- the checkpoint and injects it as dense state that survives compaction.
+CREATE TABLE IF NOT EXISTS checkpoints (
+    session_id      TEXT PRIMARY KEY,  -- one checkpoint per session
+    nbl             TEXT NOT NULL,      -- NBL string (30 numbers)
+    active_task     TEXT,               -- what the agent was working on
+    active_files    TEXT DEFAULT '[]',  -- JSON array of file paths being edited
+    unverified_edits TEXT DEFAULT '[]', -- JSON array of files with unverified edits
+    warnings        TEXT DEFAULT '[]',  -- JSON array of active warning descriptions
+    created_at      REAL NOT NULL,
+    updated_at      REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints(session_id);
 """
 
 
@@ -2412,6 +2430,293 @@ class CoordinateStore:
             )
 
         return "\n".join(lines)
+
+    # ── Checkpoints (mcm_compress v2) ──────────────────────────────────────
+
+    def save_checkpoint(
+        self,
+        session_id: str,
+        nbl: str,
+        active_task: str = "",
+        active_files: list = None,
+        unverified_edits: list = None,
+        warnings: list = None,
+    ) -> str:
+        """
+        Save or update a checkpoint for the current session.
+        One checkpoint per session — overwrites previous.
+        No PiN spam — checkpoints are separate from the knowledge graph.
+        """
+        now = time.time()
+        with self._conn() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO checkpoints
+                   (session_id, nbl, active_task, active_files,
+                    unverified_edits, warnings, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    session_id,
+                    nbl,
+                    active_task,
+                    json.dumps(active_files or []),
+                    json.dumps(unverified_edits or []),
+                    json.dumps(warnings or []),
+                    # Preserve original created_at on update
+                    now,  # created_at — new row gets now
+                    now,  # updated_at
+                ),
+            )
+            # On update, preserve original created_at
+            conn.execute(
+                "UPDATE checkpoints SET created_at = COALESCE("
+                "  (SELECT created_at FROM checkpoints WHERE session_id = ?), ?"
+                ") WHERE session_id = ?",
+                (session_id, now, session_id),
+            )
+        return session_id
+
+    def load_checkpoint(self, session_id: str) -> Optional[Dict]:
+        """
+        Load the checkpoint for a session.
+        Returns None if no checkpoint exists.
+        """
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM checkpoints WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        for field in ("active_files", "unverified_edits", "warnings"):
+            try:
+                d[field] = json.loads(d[field] or "[]")
+            except Exception:
+                d[field] = []
+        return d
+
+    # ── Memory Chain ──────────────────────────────────────────────────────────────
+
+    def chain_append(
+        self,
+        thread_id: str,
+        result: str,
+        coords_from: list = None,
+        coords_to: list = None,
+        nbl_outcome: str = None,
+        insight: str = None,
+        landmark_id: str = None,
+    ) -> str:
+        """
+        Append a new entry to the memory chain for thread_id.
+        Automatically links to the previous head entry.
+        Returns the new entry_id. Never raises.
+
+        result values:
+          pass           — step completed successfully
+          partial_fail   — step completed with degraded output
+          fail           — step failed
+          landmark       — step produced a permanent landmark
+          pivot          — route changed
+          drift_recovery — drift resolved without route change
+          in_progress    — file write started, not yet complete
+          resumed        — file write resumed after MCM compression
+          completed      — file write finished successfully
+        """
+        try:
+            now = time.time()
+            entry_id = f"chain:{int(now * 1000)}-{(nbl_outcome or '000').replace(' ', '_')[:12]}"
+            prev_ref = self.chain_head(thread_id)
+            overlap = self._compute_overlap_count(coords_from, thread_id)
+
+            with self._conn() as conn:
+                conn.execute(
+                    """INSERT INTO memory_chain
+                       (entry_id, prev_ref, thread_id, session_ts,
+                        coords_from, coords_to, nbl_outcome, result,
+                        insight, landmark_id, overlap_count, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        entry_id,
+                        prev_ref,
+                        thread_id,
+                        now,
+                        json.dumps(coords_from or []),
+                        json.dumps(coords_to or []),
+                        nbl_outcome,
+                        result,
+                        (insight or "")[:200],
+                        landmark_id,
+                        overlap,
+                        now,
+                    ),
+                )
+            return entry_id
+        except Exception:
+            return ""
+
+    def chain_head(self, thread_id: str) -> str:
+        """
+        Return entry_id of the most recent undistilled chain entry
+        for thread_id. Returns None if no entries exist yet.
+        """
+        try:
+            with self._conn() as conn:
+                row = conn.execute(
+                    "SELECT entry_id FROM memory_chain "
+                    "WHERE thread_id = ? AND distilled = 0 "
+                    "ORDER BY session_ts DESC LIMIT 1",
+                    (thread_id,),
+                ).fetchone()
+            return row["entry_id"] if row else None
+        except Exception:
+            return None
+
+    def get_recent_threads(self, limit: int = 5) -> list:
+        """
+        Return the most recent thread_ids that have chain activity.
+        Used by session_start to surface thread context to the agent.
+        """
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT DISTINCT thread_id FROM memory_chain "
+                    "WHERE distilled = 0 "
+                    "ORDER BY session_ts DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [row["thread_id"] for row in rows]
+        except Exception:
+            return []
+
+    def chain_walk(
+        self,
+        thread_id: str,
+        limit: int = 10,
+        result_filter: str = None,
+    ) -> list:
+        """
+        Return up to limit entries for thread_id in reverse
+        chronological order. If result_filter is set, only return
+        entries with that result value.
+
+        Most useful filters for mid-file recovery:
+          result_filter="in_progress"  → find active file writes
+          result_filter="fail"         → what failed in this thread
+          result_filter="pivot"        → where route changes fired
+        """
+        try:
+            with self._conn() as conn:
+                if result_filter:
+                    rows = conn.execute(
+                        "SELECT * FROM memory_chain "
+                        "WHERE thread_id = ? AND result = ? AND distilled = 0 "
+                        "ORDER BY session_ts DESC LIMIT ?",
+                        (thread_id, result_filter, limit),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM memory_chain "
+                        "WHERE thread_id = ? AND distilled = 0 "
+                        "ORDER BY session_ts DESC LIMIT ?",
+                        (thread_id, limit),
+                    ).fetchall()
+            result = []
+            for row in rows:
+                d = dict(row)
+                for field in ("coords_from", "coords_to"):
+                    try:
+                        d[field] = json.loads(d[field] or "[]")
+                    except Exception:
+                        d[field] = []
+                result.append(d)
+            return result
+        except Exception:
+            return []
+
+    def chain_get_active_write(self, thread_id: str) -> dict:
+        """
+        Find the most recent in_progress entry for thread_id.
+        Returns the entry dict if a file write is in progress.
+        Returns None if no active write exists.
+
+        This is the primary recovery method called after MCM fires:
+          entry = store.chain_get_active_write(thread_id)
+          if entry:
+              # resume from entry['insight'] which contains
+              # file:X method:Y offset:Z
+        """
+        entries = self.chain_walk(
+            thread_id=thread_id,
+            result_filter="in_progress",
+            limit=1,
+        )
+        return entries[0] if entries else None
+
+    def chain_region_failures(
+        self,
+        coords: list,
+        radius: float = 0.15,
+        limit: int = 20,
+    ) -> list:
+        """
+        Find chain entries across ALL threads within coordinate radius
+        where result is fail or partial_fail.
+
+        Hallucination protection query:
+        "What has any thread tried and failed near this position?"
+        """
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM memory_chain "
+                    "WHERE result IN ('fail', 'partial_fail') "
+                    "AND distilled = 0 "
+                    "ORDER BY session_ts DESC LIMIT ?",
+                    (limit * 5,),
+                ).fetchall()
+
+            result = []
+            for row in rows:
+                try:
+                    c = json.loads(row["coords_from"] or "[]")
+                    if len(c) >= 2 and len(coords) >= 2:
+                        dist = sum((a - b) ** 2 for a, b in zip(c, coords)) ** 0.5
+                        if dist <= radius:
+                            d = dict(row)
+                            d["coords_from"] = c
+                            d["distance"] = round(dist, 4)
+                            result.append(d)
+                except Exception:
+                    continue
+
+            result.sort(key=lambda x: x["distance"])
+            return result[:limit]
+        except Exception:
+            return []
+
+    def _compute_overlap_count(
+        self,
+        coords: list,
+        current_thread_id: str,
+        radius: float = 0.15,
+    ) -> int:
+        """
+        Count distinct threads (excluding current) with chain entries
+        within coordinate radius. Called on every chain_append().
+        """
+        if not coords:
+            return 0
+        try:
+            failures = self.chain_region_failures(coords, radius=radius, limit=50)
+            other_threads = {
+                f["thread_id"]
+                for f in failures
+                if f.get("thread_id") != current_thread_id
+            }
+            return len(other_threads)
+        except Exception:
+            return 0
 
     def run_self_test(self) -> bool:
         """

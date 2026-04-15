@@ -40,7 +40,20 @@ def run_kyudo() -> Tuple[int, str]:
             timeout=30,
         )
         return result.returncode, result.stdout.strip()
+    except subprocess.TimeoutExpired as e:
+        log(f"ERROR: KYUDO health check timed out after {e.timeout} seconds")
+        return 2, f"KYUDO health check timed out after {e.timeout} seconds"
+    except FileNotFoundError as e:
+        log(f"ERROR: KYUDO script not found: {e}")
+        return 2, f"KYUDO script not found at expected path: {e}"
+    except PermissionError as e:
+        log(f"ERROR: KYUDO script lacks execute permission: {e}")
+        return 2, f"KYUDO script is not executable: {e}"
+    except OSError as e:
+        log(f"ERROR: OS error running KYUDO: {e}")
+        return 2, f"OS error during KYUDO execution: {e}"
     except Exception as e:
+        log(f"ERROR: Unexpected error running KYUDO: {type(e).__name__}: {e}")
         return 2, f"KYUDO execution failed: {str(e)}"
 
 
@@ -151,6 +164,11 @@ def generate_nbl(state: Dict[str, Any]) -> str:
         ("pins", [("total", 1), ("permanent", 1), ("decision", 1)]),
         ("pins", [("debug", 1), ("testing", 1), ("_reserved", 1)]),
         ("projects", [("registered", 1), ("bridges", 1), ("cross_confidence", 100)]),
+        # Chain vector: encodes recent thread activity for resume trust
+        # chain_entries = number of recent chain entries (0-999)
+        # chain_has_active_write = 1 if there's an in-progress write, 0 otherwise
+        # chain_thread_hash = last 3 digits of thread_id hash for identification
+        ("chain", [("entries", 1), ("has_active_write", 1), ("thread_hash", 1)]),
     ]
 
     vectors = []
@@ -374,6 +392,36 @@ def main() -> int:
     state["kyudo_status"] = "healthy" if kyudo_code == 0 else "degraded"
     state["kyudo_message"] = kyudo_msg
 
+    # Thread chain: compute once, use in NBL and output
+    # This closes the "write file gap" — agent can trust what it already did
+    chain_data = {}
+    try:
+        recent_threads = store.get_recent_threads(limit=1)
+        if recent_threads:
+            thread_id = recent_threads[0]
+            chain_entries = store.chain_walk(thread_id, limit=5)
+            active_write = store.chain_get_active_write(thread_id)
+            chain_data = {
+                "thread_id": thread_id,
+                "recent_entries": [
+                    {
+                        "result": e.get("result", ""),
+                        "insight": e.get("insight", ""),
+                        "timestamp": e.get("session_ts", 0),
+                    }
+                    for e in chain_entries[:5]
+                ],
+                "active_write": active_write,
+            }
+            # Add chain summary to state for NBL encoding
+            state["chain"] = {
+                "entries": len(chain_entries),
+                "has_active_write": 1 if active_write else 0,
+                "thread_hash": abs(hash(thread_id)) % 1000,
+            }
+    except Exception:
+        pass  # Chain data is best-effort, never block session start
+
     # Generate NBL output
     nbl_output = generate_nbl(state)
 
@@ -387,6 +435,25 @@ def main() -> int:
         all_landmarks = state.get("all_landmarks", [])
         permanent = [l for l in all_landmarks if l.get("is_permanent")]
         active_warnings = state.get("active_warnings", [])
+
+        # Include recent PiNs so the agent can recall what it was working on
+        recent_pins = []
+        try:
+            # Get recent decision and note pins — these are most relevant for resume
+            all_pins = store.search_pins("", limit=10)
+            # Filter to recent, relevant pins (decisions and notes about files)
+            recent_pins = [
+                {
+                    "title": p.get("title", "")[:80],
+                    "type": p.get("pin_type", ""),
+                    "tags": p.get("tags", [])[:3],
+                    "file_refs": p.get("file_refs", [])[:2],
+                }
+                for p in all_pins[:5]
+                if p.get("pin_type", "") in ("decision", "note", "fragment")
+            ]
+        except Exception:
+            pass  # Best-effort
 
         compact_state = {
             "landmarks": [
@@ -402,6 +469,7 @@ def main() -> int:
             ],
             "coordinates": state.get("coordinates", []),
             "session_id": session_id,
+            "pins": recent_pins,
         }
         output = {
             "mode": "compact",
@@ -410,6 +478,7 @@ def main() -> int:
             "state": compact_state,
             "nbl": generate_nbl(state),
             "mycelium": state.get("mycelium_header", ""),
+            "chain": chain_data,
         }
         print(json.dumps(output, indent=2))
         return 0
@@ -426,6 +495,7 @@ def main() -> int:
         "session_id": session_id,
         "mycelium": state.get("mycelium_header", ""),
         "nbl": nbl_output,
+        "chain": chain_data,
         "state": {
             "session_count": state.get("session_count", 0),
             "permanent_landmarks": len(permanent),
