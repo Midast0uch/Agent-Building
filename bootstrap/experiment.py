@@ -32,6 +32,767 @@ from coordinates import CoordinateStore
 
 DATABASE_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db")
 
+# ─── Reasoning Injection Config ──────────────────────────────
+# Loads feature flags from behavior_primitives.json for experiment A/B testing
+
+def load_reasoning_config(reasoning_mode: str = "off") -> dict:
+    """Load reasoning injection config from behavior_primitives.json.
+    
+    reasoning_mode controls which layers are enabled:
+    - "off": all layers disabled (baseline)
+    - "nbl": Layer A only (NBL expansion)
+    - "navigate": Layer B only (navigate response enrichment)
+    - "session": Layer C only (session response enrichment)
+    - "all": all layers enabled
+    - "bc": Layers B+C (navigate + session)
+    - "adaptive": decision-weighted reasoning — injects guidance proportional to
+      accumulated PiN/decision density. More decisions = more useful guidance.
+      Includes completion gate to prevent post-completion spiraling.
+    - "file": read from behavior_primitives.json (production mode)
+    """
+    if reasoning_mode == "off":
+        return {
+            "global_enabled": False,
+            "nbl_expansion": False,
+            "navigate_response": False,
+            "session_response": False,
+            "anti_patterns": [],
+        }
+    
+    # Load from behavior_primitives.json
+    bp_path = os.path.join(script_dir, "mcm_protocol", "behavior_primitives.json")
+    try:
+        with open(bp_path, "r") as f:
+            bp = json.load(f)
+        reasoning = bp.get("reasoning", {})
+        layers = reasoning.get("injection_layers", {})
+        anti_patterns = reasoning.get("anti_patterns", [])
+    except Exception:
+        return {
+            "global_enabled": False,
+            "nbl_expansion": False,
+            "navigate_response": False,
+            "session_response": False,
+            "anti_patterns": [],
+        }
+    
+    if reasoning_mode == "file":
+        # Use whatever is in the config file
+        return {
+            "global_enabled": reasoning.get("enabled", False),
+            "nbl_expansion": layers.get("nbl_expansion", {}).get("enabled", False),
+            "navigate_response": layers.get("navigate_response", {}).get("enabled", False),
+            "session_response": layers.get("session_response", {}).get("enabled", False),
+            "anti_patterns": anti_patterns,
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+    
+    # Adaptive mode: decision-weighted reasoning with completion gate
+    if reasoning_mode == "adaptive":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,  # NBL caused spiraling — skip it
+            "navigate_response": True,  # Navigate reasoning is most impactful
+            "session_response": True,  # Session reasoning with completion gate
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,  # Flag for adaptive injection
+            "completion_gate": True,  # Prevent post-completion spiraling
+            "history_aware": True,  # Inject short-term + long-term history
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+    
+    # Adaptive v2 mode: decision-surfacing + task-complexity + completion gate
+    if reasoning_mode == "adaptive_v2":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,
+            "navigate_response": True,
+            "session_response": True,
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,
+            "completion_gate": True,
+            "decision_surfacing": True,  # Surface specific PiN decisions, not just count
+            "task_complexity_aware": True,  # Adjust guidance based on task complexity
+            "history_aware": True,  # Inject short-term + long-term history
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+
+    # Adaptive v3: combines best of "all" (coherent guidance) with adaptive_v2 (decision-surfacing + task-complexity)
+    # Key insight: "all" was best on simple tasks (8 turns) because coherent combined guidance
+    # prevents spiraling. adaptive_v2 was best on complex tasks because decision-surfacing reduces
+    # re-verification. v3 uses both: coherent guidance for simple tasks, decision-surfacing for complex.
+    if reasoning_mode == "adaptive_v3":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,  # NBL still causes spiraling
+            "navigate_response": True,
+            "session_response": True,
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,
+            "completion_gate": True,
+            "decision_surfacing": True,
+            "task_complexity_aware": True,
+            "coherent_guidance": True,  # Use coherent combined guidance for simple tasks (like "all")
+            "history_aware": True,  # Inject short-term + long-term history
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+
+    # Dual-mode reasoning: starts simple, switches to complex when escalation detected
+    # Key insight from experiments:
+    #   - "off" is best for simple tasks (8 turns, 22K tokens) — no reasoning overhead
+    #   - "adaptive" is best for complex tasks (10 turns, 33K tokens) — minimal guidance
+    #   - The agent should dynamically switch between these based on what it encounters
+    # Escalation signals: file size, edit count, backward compat keywords, refactor keywords
+    # History-aware: injects short-term (session actions) and long-term (PiN decisions) context
+    if reasoning_mode == "dual_mode":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,
+            "navigate_response": True,
+            "session_response": True,
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,
+            "completion_gate": True,
+            "dual_mode": True,  # Flag for dual-mode switching
+            "current_mode": "simple",  # Start in simple mode
+            "escalation_detected": False,
+            "history_aware": True,  # Inject short-term + long-term history
+            # Simple mode config: minimal guidance, trust the model
+            "simple_config": {
+                "navigate_guidance": "minimal",  # Just topology + completion gate
+                "session_guidance": "minimal",  # Just completion gate
+                "decision_surfacing": False,
+            },
+            # Complex mode config: adaptive guidance with decision-surfacing
+            "complex_config": {
+                "navigate_guidance": "adaptive",  # PiN-density-aware + decision-surfacing
+                "session_guidance": "adaptive",  # Confidence-proportional + decision-surfacing
+                "decision_surfacing": True,
+            },
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+
+    # Quality mode: smart mode + task reasoning for complex tasks
+    # Key insight from experiments: workflow reasoning (navigate, session) helps
+    # navigation efficiency but does NOT improve code quality. Task reasoning
+    # injects task-specific guidance (decomposition, backward compat, verification
+    # checklist, current signature) that helps the model write correct code.
+    if reasoning_mode == "quality":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,
+            "navigate_response": True,
+            "session_response": True,
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,
+            "completion_gate": True,
+            "smart_mode": True,
+            "task_reasoning": True,  # NEW: inject task-specific guidance for complex tasks
+            "history_aware": True,
+            # Simple task config: minimal guidance, trust the model
+            "simple_config": {
+                "navigate_guidance": "minimal",
+                "session_guidance": "minimal",
+                "decision_surfacing": False,
+            },
+            # Complex task config: adaptive guidance + task reasoning
+            "complex_config": {
+                "navigate_guidance": "adaptive",
+                "session_guidance": "adaptive",
+                "decision_surfacing": True,
+            },
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+
+    # Smart mode: uses dual_mode for simple tasks, "all" for complex tasks
+    # Key insight from experiments:
+    #   - dual_mode is best for simple tasks (9 turns, 27K tokens) — history awareness prevents spiraling
+    #   - "all" is best for complex tasks (12 turns, 53K tokens) — coherent combined guidance
+    #   - Smart mode picks the right config based on task complexity
+    if reasoning_mode == "smart":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,  # NBL caused spiraling — skip it
+            "navigate_response": True,
+            "session_response": True,
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,
+            "completion_gate": True,
+            "smart_mode": True,  # Flag for smart mode
+            "history_aware": True,  # Always inject short-term + long-term history
+            # Simple task config: minimal guidance, trust the model (like dual_mode simple)
+            "simple_config": {
+                "navigate_guidance": "minimal",
+                "session_guidance": "minimal",
+                "decision_surfacing": False,
+            },
+            # Complex task config: coherent combined guidance (like "all")
+            "complex_config": {
+                "navigate_guidance": "adaptive",
+                "session_guidance": "adaptive",
+                "decision_surfacing": True,
+            },
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+
+    # Override specific layers based on mode
+    config = {
+        "global_enabled": True,
+        "nbl_expansion": reasoning_mode in ("nbl", "all"),
+        "navigate_response": reasoning_mode in ("navigate", "bc", "all"),
+        "session_response": reasoning_mode in ("session", "bc", "all"),
+        "anti_patterns": anti_patterns,
+        "history_aware": reasoning_mode == "all",  # History-aware for "all" mode
+        "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+        "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+        "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+        "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+        "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+    }
+    return config
+
+
+def detect_task_complexity(task_prompt: str) -> str:
+    """Detect task complexity from the task description.
+    
+    Returns: "simple", "medium", or "complex"
+    
+    Simple tasks: add a function/method, straightforward additions
+    Complex tasks: refactor, change signature, improve, restructure
+    Medium tasks: everything else
+    """
+    prompt_lower = task_prompt.lower()
+    
+    # Complex indicators — these require understanding existing code and making
+    # non-trivial changes that affect multiple parts of the file
+    complex_indicators = [
+        "refactor", "restructure", "change signature", "change the signature",
+        "improve", "rewrite", "replace", "modify", "convert",
+        "add sorting", "add sort", "backward compatibility", "keep backward",
+        "update the function signature", "change it to return",
+    ]
+    
+    # Simple indicators — these are straightforward additions with clear placement
+    simple_indicators = [
+        "add a ", "add an ", "create a ", "create an ", "implement a ",
+        "write a ", "write an ", "place it after",
+    ]
+    
+    for indicator in complex_indicators:
+        if indicator in prompt_lower:
+            return "complex"
+    
+    for indicator in simple_indicators:
+        if indicator in prompt_lower:
+            return "simple"
+    
+    return "medium"
+
+
+def detect_escalation(tool_calls: List[Dict], task_prompt: str, target_file: str = "") -> bool:
+    """Detect if a simple task has escalated to complex during execution.
+    
+    Escalation signals:
+    1. Multiple edit_file calls on the same file (refactoring, not adding)
+    2. File is large (>500 lines) — more context to manage
+    3. Task prompt contains backward compatibility keywords
+    4. Agent re-reads the file (confusion signal)
+    5. Agent calls pin_search for existing decisions (stale PiN confusion)
+    
+    Returns True if the task has escalated from simple to complex.
+    """
+    prompt_lower = task_prompt.lower()
+    
+    # Signal 1: Multiple edits to the same file
+    edit_count = sum(1 for tc in tool_calls if tc.get("name") in ("edit_file", "write_file"))
+    if edit_count >= 2:
+        return True
+    
+    # Signal 2: Backward compatibility keywords in task
+    backward_keywords = ["backward", "compatibility", "keep existing", "maintain existing", "don't break"]
+    if any(kw in prompt_lower for kw in backward_keywords):
+        return True
+    
+    # Signal 3: File re-reads (confusion signal)
+    read_counts = {}
+    for tc in tool_calls:
+        if tc.get("name") == "read_file":
+            file_path = tc.get("args", {}).get("file", "")
+            read_counts[file_path] = read_counts.get(file_path, 0) + 1
+    if any(count >= 2 for count in read_counts.values()):
+        return True
+    
+    # Signal 4: Large file check
+    if target_file:
+        full_path = os.path.join(script_dir, "..", target_file)
+        try:
+            with open(full_path, "r") as f:
+                line_count = len(f.readlines())
+            if line_count > 500:
+                return True
+        except Exception:
+            pass
+    
+    return False
+
+
+def build_task_reasoning(task_id: str, config: dict) -> str:
+    """Build task-specific reasoning for complex tasks (Layer D).
+    
+    Unlike workflow reasoning (navigate, session) which helps the agent navigate
+    the system efficiently, task reasoning helps the agent understand WHAT to
+    implement. This is critical for complex refactors where the model needs:
+    
+    1. Task decomposition — what exactly needs to change, in steps
+    2. Backward compatibility reminder — keep old calls working
+    3. Verification checklist — what to test after the edit
+    4. Current signature extraction — show the exact current function signature
+    
+    This layer is only injected for complex tasks (refactors, signature changes).
+    """
+    if not config.get("task_reasoning", False):
+        return ""
+    
+    task = TASKS.get(task_id, {})
+    task_prompt = task.get("prompt", "")
+    target_file = task.get("target_file", "")
+    task_complexity = config.get("task_complexity", "medium")
+    
+    # Only inject task reasoning for complex tasks
+    if task_complexity != "complex":
+        return ""
+    
+    lines = []
+    lines.append("📋 TASK ANALYSIS:")
+    
+    # Extract what kind of change is needed
+    prompt_lower = task_prompt.lower()
+    
+    # Detect refactor type and provide specific guidance
+    if "refactor" in prompt_lower and "signature" in prompt_lower:
+        lines.append("→ This is a SIGNATURE REFACTOR. Critical steps:")
+        lines.append("  1. Read the CURRENT function signature exactly as it exists")
+        lines.append("  2. Identify ALL call sites that use the old signature")
+        lines.append("  3. Add new parameters with DEFAULT VALUES to maintain backward compatibility")
+        lines.append("  4. Implement the new logic (sorting, filtering, etc.)")
+        lines.append("  5. Verify: call the function BOTH ways — old signature AND new signature")
+        lines.append("")
+        lines.append("⚠️ BACKWARD COMPATIBILITY: The old signature MUST still work. Use default parameter values.")
+        lines.append("   Example: def foo(x, y, new_param=None) — NOT def foo(x, y, new_param)")
+    
+    elif "refactor" in prompt_lower:
+        lines.append("→ This is a REFACTOR. Critical steps:")
+        lines.append("  1. Read the current implementation carefully")
+        lines.append("  2. Identify what needs to change vs what must stay the same")
+        lines.append("  3. Make targeted edits — don't rewrite the whole function")
+        lines.append("  4. Verify the refactored code still passes existing tests")
+    
+    elif "add" in prompt_lower and ("method" in prompt_lower or "function" in prompt_lower):
+        lines.append("→ This is an ADDITION. Steps:")
+        lines.append("  1. Find the exact location to add (after which method/function)")
+        lines.append("  2. Match the existing code style and patterns")
+        lines.append("  3. Add the new method/function")
+        lines.append("  4. Verify it works with a test call")
+    
+    # Extract current function signature from target file for complex tasks
+    if target_file and "signature" in prompt_lower:
+        full_path = os.path.join(script_dir, "..", target_file)
+        try:
+            with open(full_path, "r") as f:
+                file_content = f.read()
+            
+            # Find the function/method that needs refactoring
+            # Look for the method name mentioned in the task
+            import re
+            # Extract method name from task prompt
+            method_match = re.search(r'`(\w+)\s*\(', task_prompt)
+            if method_match:
+                method_name = method_match.group(1)
+                # Find the current signature
+                sig_pattern = rf'(def {method_name}\s*\([^)]*\)[^:]*:)'
+                sig_match = re.search(sig_pattern, file_content)
+                if sig_match:
+                    current_sig = sig_match.group(1).strip()
+                    lines.append("")
+                    lines.append(f"📌 CURRENT SIGNATURE: {current_sig}")
+                    lines.append("→ You need to CHANGE this signature. Keep the existing parameters, add new ones with defaults.")
+        except Exception:
+            pass
+    
+    # Add verification checklist for complex tasks
+    lines.append("")
+    lines.append("✅ VERIFICATION CHECKLIST:")
+    if "backward" in prompt_lower or "compat" in prompt_lower:
+        lines.append("  □ Old signature still works (no required params added)")
+        lines.append("  □ New parameters have default values")
+        lines.append("  □ New functionality works correctly")
+    else:
+        lines.append("  □ Syntax check passes (python3 -c 'import ...')")
+        lines.append("  □ Function works as specified")
+    
+    reasoning = "\n".join(lines)
+    return f"\n\n{reasoning}"
+
+
+def build_navigate_reasoning(file_path: str, config: dict) -> str:
+    """Build reasoning section for navigate() response (Layer B).
+    
+    In adaptive mode, injects guidance proportional to accumulated PiN density:
+    - Many decision PiNs for this file → "Trust your decisions, don't re-verify"
+    - Few PiNs → minimal guidance (don't add overhead)
+    - Always includes completion gate to prevent post-completion spiraling
+    """
+    if not config.get("navigate_response", False):
+        return ""
+    
+    rules_by_topology = config.get("rules_by_topology", {})
+    rules_by_pheromone = config.get("rules_by_pheromone", {})
+    adaptive_mode = config.get("adaptive_mode", False)
+    completion_gate = config.get("completion_gate", False)
+    dual_mode = config.get("dual_mode", False)
+    
+    # Dual-mode or smart-mode: select simple or complex config based on current_mode
+    smart_mode = config.get("smart_mode", False)
+    if dual_mode or smart_mode:
+        current_mode = config.get("current_mode", "simple")
+        if current_mode == "simple":
+            # Simple mode: minimal guidance, trust the model
+            mode_config = config.get("simple_config", {})
+        else:
+            # Complex mode: adaptive guidance with decision-surfacing
+            mode_config = config.get("complex_config", {})
+        # Merge mode-specific settings into config for downstream logic
+        config = dict(config)  # Copy to avoid mutation
+        config["decision_surfacing"] = mode_config.get("decision_surfacing", False)
+        config["navigate_guidance_style"] = mode_config.get("navigate_guidance", "minimal")
+        config["session_guidance_style"] = mode_config.get("session_guidance", "minimal")
+        adaptive_mode = True  # Dual-mode/smart-mode always uses adaptive logic
+    
+    # Get file topology and PiN density from coordinate database
+    primitive = "UNKNOWN"
+    pin_count = 0
+    decision_count = 0
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        fn = store.get_file_node(file_path)
+        if fn:
+            primitive = store.classify_topology_primitive(file_path).upper()
+        # Count PiNs related to this file for decision-weighted reasoning
+        pin_results = store.search_pins(file_path, limit=10)
+        pin_count = len(pin_results) if pin_results else 0
+        decision_count = sum(1 for p in (pin_results or []) if p.get("pin_type") == "decision")
+    except Exception:
+        pass
+    
+    lines = []
+    
+    # Adaptive mode: decision-weighted reasoning with decision-surfacing
+    if adaptive_mode:
+        # Dual-mode simple: minimal guidance, trust the model
+        navigate_style = config.get("navigate_guidance_style", "adaptive")
+        if navigate_style == "minimal":
+            # Simple mode: just topology + completion gate, no decision-surfacing
+            lines.append(f"[{primitive}] Read once, edit, verify, record. Trust your knowledge.")
+        # Extract specific decision titles for decision-surfacing
+        decision_titles = []
+        for p in (pin_results or []):
+            if p.get("pin_type") == "decision" and p.get("title"):
+                title = p["title"]
+                # Truncate long titles for readability
+                if len(title) > 80:
+                    title = title[:77] + "..."
+                decision_titles.append(title)
+        
+        # Get task complexity for context-aware guidance
+        task_complexity = config.get("task_complexity", "medium")
+        decision_surfacing = config.get("decision_surfacing", False)
+        coherent_guidance = config.get("coherent_guidance", False)
+        
+        # Coherent guidance mode (adaptive_v3): for simple tasks, use concise
+        # combined guidance like "all" config (which got 8 turns on Task S)
+        if navigate_style == "minimal":
+            pass  # Already added minimal guidance above
+        elif coherent_guidance and task_complexity == "simple" and decision_count < 3:
+            # Simple task, few decisions → concise coherent guidance (like "all")
+            lines.append(f"[{primitive}] Read the file once, make the edit, verify with run_command, then record_edit + record_test. Done.")
+        elif decision_count >= 5 and decision_titles and decision_surfacing:
+            # High decision density — surface specific decisions so agent trusts them
+            titles_str = "; ".join(decision_titles[:5])
+            if task_complexity == "complex":
+                lines.append(f"[{primitive}] You have {decision_count} past decisions about this file: [{titles_str}]. Complex refactor — trust these decisions and proceed with edit. Do NOT re-verify what you already know.")
+            else:
+                lines.append(f"[{primitive}] You have {decision_count} past decisions about this file: [{titles_str}]. Trust your knowledge — proceed directly to edit without re-reading.")
+        elif decision_count >= 5:
+            # High decision density but no specific titles available
+            if task_complexity == "complex":
+                lines.append(f"[{primitive}] You have {decision_count} decisions about this file. Complex refactor — trust your accumulated knowledge and proceed with edit. Do NOT re-verify.")
+            else:
+                lines.append(f"[{primitive}] You have {decision_count} decisions about this file. Trust your knowledge — proceed with edit without re-reading.")
+        elif decision_count >= 2:
+            if decision_titles and decision_surfacing:
+                titles_str = "; ".join(decision_titles[:3])
+                lines.append(f"[{primitive}] You have {decision_count} decisions about this file ({titles_str}). Read once carefully, then edit.")
+            else:
+                lines.append(f"[{primitive}] You have {decision_count} decisions about this file. Read once carefully, then edit.")
+        elif primitive in ("CORE", "EXPLORATION"):
+            lines.append(f"[{primitive}] You've edited this file before. Trust your edits — proceed with edit.")
+        elif primitive == "EVOLUTION":
+            lines.append(f"[{primitive}] This file is being refactored (confidence falling). Be careful — verify changes thoroughly.")
+        else:
+            # Low PiN density → minimal guidance, don't add overhead
+            lines.append(f"[{primitive}] First interaction with this file. Navigate, then read once, then edit.")
+    else:
+        # Standard mode: topology-based rules
+        topo_rule = rules_by_topology.get(primitive, rules_by_topology.get("UNKNOWN", ""))
+        if topo_rule:
+            lines.append(f"[{primitive}] {topo_rule}")
+    
+    # Pheromone-based rule (simplified for experiments)
+    if not adaptive_mode:
+        lines.append(rules_by_pheromone.get("no_route", ""))
+    
+    # Gradient warning rule — more prominent for complex tasks
+    task_complexity = config.get("task_complexity", "medium")
+    if task_complexity == "complex":
+        lines.append("⚠️ GRADIENT WARNINGS: If present, these mark known pitfalls from past sessions on this file. Heed them — they represent hard-won knowledge about what went wrong before.")
+    else:
+        lines.append("IF gradient_warnings present → heed them. They mark known pitfalls from past sessions.")
+    
+    # Completion gate: prevent post-completion spiraling
+    if completion_gate:
+        lines.append("COMPLETION GATE: If you have called record_edit() AND record_test() for this file, the task is DONE. Do NOT re-verify, re-read, or call get_session/mcm_compress after completion.")
+    
+    reasoning_lines = [l for l in lines if l]
+    if reasoning_lines:
+        return "\n\n🧠 NAVIGATE REASONING:\n→ " + "\n→ ".join(reasoning_lines)
+    return ""
+
+
+def build_session_reasoning(config: dict) -> str:
+    """Build reasoning section for get_session() response (Layer C).
+    
+    In adaptive mode, injects lighter guidance when confidence is high
+    and includes completion gate to prevent post-completion spiraling.
+    """
+    if not config.get("session_response", False):
+        return ""
+    
+    rules_by_confidence = config.get("rules_by_confidence", {})
+    rules_by_session_topology = config.get("rules_by_session_topology", {})
+    rules_by_pins = config.get("rules_by_pins", {})
+    anti_patterns = config.get("anti_patterns", [])
+    adaptive_mode = config.get("adaptive_mode", False)
+    completion_gate = config.get("completion_gate", False)
+    dual_mode = config.get("dual_mode", False)
+    
+    # Dual-mode or smart-mode: select simple or complex config based on current_mode
+    smart_mode = config.get("smart_mode", False)
+    if dual_mode or smart_mode:
+        current_mode = config.get("current_mode", "simple")
+        if current_mode == "simple":
+            mode_config = config.get("simple_config", {})
+        else:
+            mode_config = config.get("complex_config", {})
+        config = dict(config)  # Copy to avoid mutation
+        config["decision_surfacing"] = mode_config.get("decision_surfacing", False)
+        config["session_guidance_style"] = mode_config.get("session_guidance", "minimal")
+        adaptive_mode = True
+    
+    # Get current state from coordinate database
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        state = store.get_semantic_header()
+        topo = state.get("topology", {})
+        conf = state.get("confidence", {})
+        total_files = max(sum(topo.values()), 1)
+        core_count = topo.get("core", 0)
+        exploration_count = topo.get("exploration", 0)
+        system_conf = conf.get("system", 0.1)
+        pin_decision_count = state.get("pins", {}).get("decision", 0)
+        active_warnings = state.get("active_warnings", [])
+    except Exception:
+        return ""
+    
+    lines = []
+    
+    if adaptive_mode:
+        # Get task complexity for context-aware guidance
+        task_complexity = config.get("task_complexity", "medium")
+        decision_surfacing = config.get("decision_surfacing", False)
+        coherent_guidance = config.get("coherent_guidance", False)
+        session_style = config.get("session_guidance_style", "adaptive")
+        
+        # Dual-mode simple: minimal session guidance
+        if session_style == "minimal":
+            lines.append(f"Session active. {pin_decision_count} decisions recorded. Complete your task and record results.")
+        # Coherent guidance mode (adaptive_v3): for simple tasks, use minimal session guidance
+        if coherent_guidance and task_complexity == "simple" and pin_decision_count < 5:
+            # Simple task, few decisions → minimal session guidance (like "all" config)
+            lines.append(f"Session active. {pin_decision_count} decisions recorded. Complete your task and record results.")
+        elif decision_surfacing and pin_decision_count > 5:
+            try:
+                store2 = CoordinateStore(DATABASE_PATH)
+                all_pins = store2.search_pins("", limit=20)
+                decision_details = []
+                for p in (all_pins or []):
+                    if p.get("pin_type") == "decision" and p.get("title"):
+                        decision_details.append(p["title"][:60])
+                if decision_details:
+                    top_decisions = decision_details[:5]
+                    lines.append(f"Key past decisions: {'; '.join(top_decisions)}")
+            except Exception:
+                pass
+        
+        # Adaptive session reasoning: proportional to confidence, decision density, and task complexity
+        # High confidence + many decisions → minimal guidance (trust the agent)
+        # Low confidence + few decisions → more guidance (help the agent)
+        if system_conf > 0.5 and pin_decision_count > 10:
+            # High confidence, rich history → just the completion gate
+            lines.append(f"High confidence ({system_conf:.0%}) with {pin_decision_count} past decisions. Trust your knowledge.")
+        elif system_conf > 0.3:
+            if task_complexity == "complex":
+                lines.append(f"Moderate confidence ({system_conf:.0%}), complex task. Verify changes carefully, but trust your {pin_decision_count} past decisions — don't re-explore.")
+            else:
+                lines.append(f"Moderate confidence ({system_conf:.0%}). Verify changes before recording.")
+        else:
+            if task_complexity == "complex":
+                lines.append(f"Low confidence ({system_conf:.0%}), complex task. Search PiNs for past decisions before making new ones. Focus on the specific change needed — don't over-explore.")
+            else:
+                lines.append(f"Low confidence ({system_conf:.0%}). Search PiNs for past decisions before making new ones. Verify everything.")
+        
+        # Topology-aware guidance (lighter than standard)
+        core_pct = core_count / total_files
+        if core_pct > 0.5:
+            lines.append(f"Core files: {core_count}/{total_files}. Strong home base — trust edits on core files.")
+        elif exploration_count > core_count:
+            lines.append(f"Still exploring ({exploration_count} files). Don't re-explore files you've already touched.")
+    else:
+        # Standard session reasoning
+        if system_conf > 0.5:
+            lines.append(rules_by_confidence.get("high", ""))
+        elif system_conf >= 0.3:
+            lines.append(rules_by_confidence.get("medium", ""))
+        else:
+            lines.append(rules_by_confidence.get("low", ""))
+        
+        core_pct = core_count / total_files
+        exploration_pct = exploration_count / total_files
+        if core_pct > 0.5:
+            lines.append(rules_by_session_topology.get("core_dominant", ""))
+        elif exploration_pct > 0.5:
+            lines.append(rules_by_session_topology.get("exploration_dominant", ""))
+        else:
+            lines.append(rules_by_session_topology.get("unknown_dominant", ""))
+        
+        if pin_decision_count > 10:
+            lines.append(rules_by_pins.get("many_decisions", ""))
+        elif pin_decision_count < 5:
+            lines.append(rules_by_pins.get("few_decisions", ""))
+        if len(active_warnings) > 0:
+            lines.append(rules_by_pins.get("recent_warnings", ""))
+    
+    # History-aware reasoning: inject short-term and long-term history context
+    # This lets the agent see what it has already done and what decisions it's made before
+    history_aware = config.get("history_aware", False)
+    if history_aware:
+        # Short-term history: what the agent has done in this session
+        short_term = config.get("short_term_history", [])
+        if short_term:
+            # Summarize the last few actions
+            recent_actions = short_term[-5:]
+            action_summary = []
+            for action in recent_actions:
+                tool = action.get("name", "")
+                if tool == "navigate":
+                    action_summary.append(f"navigated to {action.get('args', {}).get('file', '?')}")
+                elif tool == "read_file":
+                    action_summary.append(f"read {action.get('args', {}).get('file', '?')}")
+                elif tool == "edit_file":
+                    action_summary.append(f"edited {action.get('args', {}).get('file', '?')}")
+                elif tool == "write_file":
+                    action_summary.append(f"wrote {action.get('args', {}).get('file', '?')}")
+                elif tool == "run_command":
+                    action_summary.append(f"verified with command")
+                elif tool == "record_edit":
+                    action_summary.append(f"recorded edit")
+                elif tool == "record_test":
+                    action_summary.append(f"recorded test")
+                elif tool == "pin_add":
+                    action_summary.append(f"saved PiN")
+                elif tool == "mcm_compress":
+                    action_summary.append(f"compressed context")
+                elif tool == "mcm_recall":
+                    action_summary.append(f"recalled knowledge")
+            if action_summary:
+                lines.append(f"SESSION HISTORY: {' → '.join(action_summary)}")
+        
+        # Long-term history: accumulated decisions from PiNs
+        if pin_decision_count > 3:
+            lines.append(f"LONG-TERM MEMORY: {pin_decision_count} past decisions recorded. You have context from previous sessions — trust it.")
+        
+        # Chain context: thread continuity
+        chain_data = config.get("chain_data", {})
+        if chain_data:
+            thread_id = chain_data.get("thread_id", "")
+            recent_entries = chain_data.get("recent_entries", [])
+            if thread_id and recent_entries:
+                lines.append(f"THREAD: {thread_id} — {len(recent_entries)} prior actions in this thread. Use this continuity to avoid re-doing work.")
+
+    # Anti-patterns (always include)
+    if anti_patterns:
+        lines.append("")
+        lines.append("AVOID:")
+        for ap in anti_patterns:
+            lines.append(f"- {ap}")
+    
+    # Completion gate: prevent post-completion spiraling (stronger for simple tasks)
+    if completion_gate:
+        task_complexity = config.get("task_complexity", "medium")
+        if task_complexity == "simple":
+            lines.append("")
+            lines.append("COMPLETION GATE: If record_edit() AND record_test() are done, the task is COMPLETE. Do NOT call get_session, mcm_compress, pin_search, or re-verify after completion. STOP immediately.")
+        elif task_complexity == "complex":
+            lines.append("")
+            lines.append("COMPLETION GATE: If record_edit() AND record_test() are done, the task is COMPLETE. Do NOT call get_session, mcm_compress, or re-verify after completion. If you need to verify, use run_command ONCE — do NOT re-read the file.")
+        else:
+            lines.append("")
+            lines.append("COMPLETION GATE: If record_edit() AND record_test() are done, the task is COMPLETE. Do NOT call get_session, mcm_compress, or re-verify after completion.")
+    
+    reasoning_lines = [l for l in lines if l or l == ""]
+    if reasoning_lines:
+        non_empty = [l for l in reasoning_lines if l]
+        if non_empty:
+            return "\n\n🧠 SESSION REASONING:\n→ " + "\n→ ".join(non_empty)
+    return ""
+
 # ─── LM Studio API ──────────────────────────────────────────
 
 DEFAULT_BASE_URL = "http://192.168.0.32:1234/v1"
@@ -424,14 +1185,50 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
     try:
         if tool_name == "get_session":
             flag = "--compact" if tool_args.get("compact") else ""
+            # Layer A: Add --reasoning flag if NBL expansion is enabled
+            reasoning_config = getattr(execute_tool_call, '_reasoning_config', None) or load_reasoning_config("off")
+            reasoning_args = []
+            if reasoning_config.get("nbl_expansion", False):
+                reasoning_args = ["--reasoning"]
             result = subprocess.run(
-                ["python3", "bootstrap/session_start.py"] + ([flag] if flag else []),
+                ["python3", "bootstrap/session_start.py"] + ([flag] if flag else []) + reasoning_args,
                 capture_output=True,
                 text=True,
                 timeout=15,
                 cwd=os.path.join(script_dir, ".."),
             )
-            return result.stdout.strip() or result.stderr.strip() or "No output"
+            output = result.stdout.strip() or result.stderr.strip() or "No output"
+            
+            # Extract chain data from session output for history-aware reasoning
+            chain_context = ""
+            try:
+                session_data = json.loads(output)
+                chain_data = session_data.get("chain", {})
+                if chain_data:
+                    thread_id = chain_data.get("thread_id", "unknown")
+                    recent_entries = chain_data.get("recent_entries", [])
+                    active_write = chain_data.get("active_write")
+                    
+                    chain_context = f"\n\n🔗 CHAIN CONTEXT:\n"
+                    chain_context += f"Thread: {thread_id}\n"
+                    if recent_entries:
+                        chain_context += f"Recent actions ({len(recent_entries)}):\n"
+                        for entry in recent_entries[-5:]:
+                            result_str = entry.get("result", "")
+                            insight = entry.get("insight", "")
+                            chain_context += f"  → {result_str}: {insight}\n"
+                    if active_write:
+                        chain_context += f"⚠️ Active write in progress: {active_write}\n"
+            except (json.JSONDecodeError, Exception):
+                pass  # Best-effort chain extraction
+            
+            # Layer C: Inject session reasoning if enabled
+            session_reasoning = build_session_reasoning(reasoning_config)
+            if session_reasoning:
+                output += session_reasoning
+            if chain_context:
+                output += chain_context
+            return output
 
         elif tool_name == "navigate":
             file_path = tool_args.get("file", "")
@@ -489,7 +1286,11 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                         route_info = f"\nPheromone routes for {file_path}: {len(relevant)} route(s)"
             except Exception as e:
                 route_info = f"\n(Coordinate graph update failed: {e})"
-            return f"File: {file_path}\n\nPiN Context:\n{pin_result.stdout.strip()}\n{route_info}\n\nEvent recorded: navigate"
+            # Layer B: Inject navigate reasoning if enabled
+            reasoning_config = getattr(execute_tool_call, '_reasoning_config', None) or load_reasoning_config("off")
+            navigate_reasoning = build_navigate_reasoning(file_path, reasoning_config)
+            
+            return f"File: {file_path}\n\nPiN Context:\n{pin_result.stdout.strip()}\n{route_info}{navigate_reasoning}\n\nEvent recorded: navigate"
 
         elif tool_name == "record_edit":
             file_path = tool_args.get("file", "")
@@ -843,6 +1644,15 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                         content[:3000]
                         + f"\n... (truncated, {len(content)} total chars)"
                     )
+                # Inject task reasoning on first read of target file for complex tasks
+                current_task_id = getattr(execute_tool_call, "current_task_id", "")
+                current_config = getattr(execute_tool_call, "_reasoning_config", None)
+                if read_count == 1 and current_config and current_config.get("task_reasoning", False):
+                    target_file = TASKS.get(current_task_id, {}).get("target_file", "")
+                    if target_file and file_path.endswith(target_file.split("/")[-1]):
+                        task_reasoning = build_task_reasoning(current_task_id, current_config)
+                        if task_reasoning:
+                            content += f"\n{task_reasoning}"
                 return content
             except FileNotFoundError:
                 return f"Error: File not found: {file_path}"
@@ -1524,6 +2334,11 @@ SYSTEM_PROMPTS = {
         "- After record_edit() and record_test(), the task is complete. Do NOT make additional edits.\n"
         "- Every tool response includes an NBL block with landmarks, coordinates, mycelium, and chain data. Use this context to decide your next action.\n"
     ),
+    "reasoning": (
+        "You are an MCM agent. Use the available tools.\n"
+        "Follow the reasoning guidance injected in tool responses — it tells you what to do based on current state.\n"
+        "Key rules: navigate() before editing, verify after editing, record_edit() and record_test() to track work."
+    ),
 }
 
 
@@ -1533,12 +2348,13 @@ SYSTEM_PROMPTS = {
 class ExperimentResult:
     """Holds the results of a single experiment run."""
 
-    def __init__(self, task_id: str, param_name: str, param_value: str, model: str):
+    def __init__(self, task_id: str, param_name: str, param_value: str, model: str, reasoning_mode: str = "off"):
         self.task_id = task_id
         self.task_name = TASKS[task_id]["name"]
         self.param_name = param_name
         self.param_value = param_value
         self.model = model
+        self.reasoning_mode = reasoning_mode
         self.timestamp = datetime.now().isoformat()
 
         # Compliance metrics
@@ -1553,11 +2369,21 @@ class ExperimentResult:
             False  # Whether run_command was called for verification
         )
 
-        # Token tracking
+# Token tracking
         self.total_input_tokens: int = 0
         self.total_output_tokens: int = 0
         self.total_reasoning_tokens: int = 0
         self.turns: int = 0
+
+        # Dual-mode escalation tracking
+        self.escalation_detected: bool = False
+        self.escalation_turn: int = 0  # Turn number when escalation happened
+
+        # Output quality metrics (set after experiment via verify_output_quality)
+        self.quality_syntax: bool = False
+        self.quality_functional: bool = False
+        self.quality_backward_compat: bool = False
+        self.quality_details: str = ""
 
     @property
     def navigate_rate(self) -> float:
@@ -1616,6 +2442,7 @@ class ExperimentResult:
             "param_name": self.param_name,
             "param_value": self.param_value,
             "model": self.model,
+            "reasoning_mode": self.reasoning_mode,
             "timestamp": self.timestamp,
             "navigate_rate": self.navigate_rate,
             "verify_rate": self.verify_rate,
@@ -1629,6 +2456,12 @@ class ExperimentResult:
             "total_reasoning_tokens": self.total_reasoning_tokens,
             "turns": self.turns,
             "tool_calls": self.tool_calls,
+            "quality_syntax": self.quality_syntax,
+            "quality_functional": self.quality_functional,
+            "quality_backward_compat": self.quality_backward_compat,
+            "quality_details": self.quality_details,
+            "escalation_detected": self.escalation_detected,
+            "escalation_turn": self.escalation_turn,
         }
 
 
@@ -1640,6 +2473,7 @@ def run_experiment(
     param_overrides: Optional[Dict[str, str]] = None,
     suggested_next: str = "include",  # include, exclude, brief
     max_turns: int = MAX_TURNS,
+    reasoning_mode: str = "off",  # off, nbl, navigate, session, bc, all, file
 ) -> ExperimentResult:
     """Run a single experiment with the local model."""
 
@@ -1654,7 +2488,24 @@ def run_experiment(
         param_overrides.get("value", "default") if param_overrides else "default"
     )
 
-    result = ExperimentResult(task_id, param_name, param_value, model)
+    result = ExperimentResult(task_id, param_name, param_value, model, reasoning_mode)
+
+    # Load reasoning config for this experiment run
+    reasoning_config = load_reasoning_config(reasoning_mode)
+    # Add task complexity for adaptive reasoning modes
+    if reasoning_config.get("adaptive_mode") or reasoning_config.get("task_complexity_aware"):
+        task_prompt = TASKS.get(task_id, {}).get("prompt", "")
+        reasoning_config["task_complexity"] = detect_task_complexity(task_prompt)
+    # For dual_mode or smart_mode: set initial mode based on task complexity
+    if reasoning_config.get("dual_mode") or reasoning_config.get("smart_mode"):
+        task_prompt = TASKS.get(task_id, {}).get("prompt", "")
+        initial_complexity = detect_task_complexity(task_prompt)
+        reasoning_config["current_mode"] = "complex" if initial_complexity == "complex" else "simple"
+        reasoning_config["task_complexity"] = initial_complexity
+    # Initialize history tracking for history-aware reasoning
+    reasoning_config["short_term_history"] = []
+    reasoning_config["chain_data"] = {}
+    execute_tool_call._reasoning_config = reasoning_config
 
     # Build system prompt
     sys_prompt = SYSTEM_PROMPTS.get(system_prompt, SYSTEM_PROMPTS["full"])
@@ -1716,6 +2567,13 @@ def run_experiment(
         {"role": "system", "content": sys_prompt},
         {"role": "user", "content": task["prompt"]},
     ]
+    
+    # Inject task reasoning for complex tasks (Layer D)
+    # This helps the model understand WHAT to implement, not just HOW to navigate
+    task_reasoning = build_task_reasoning(task_id, reasoning_config)
+    if task_reasoning:
+        messages.append({"role": "user", "content": f"Task analysis and guidance:{task_reasoning}"})
+        messages.append({"role": "assistant", "content": "Understood. I'll follow this analysis carefully."})
 
     print(f"\n{'=' * 60}")
     print(f"EXPERIMENT: Task {task_id} ({task['name']})")
@@ -1874,6 +2732,21 @@ def run_experiment(
             tool_output = execute_tool_call(tool_name, tool_args)
             print(f"    → {tool_output[:100]}...")
 
+            # Track short-term history for history-aware reasoning
+            reasoning_config["short_term_history"].append({"name": tool_name, "args": tool_args})
+            execute_tool_call._reasoning_config = reasoning_config
+            
+            # Extract chain data from get_session response for history-aware reasoning
+            if tool_name == "get_session":
+                try:
+                    session_json = json.loads(tool_output[:5000])
+                    chain_data = session_json.get("chain", {})
+                    if chain_data:
+                        reasoning_config["chain_data"] = chain_data
+                        execute_tool_call._reasoning_config = reasoning_config
+                except (json.JSONDecodeError, Exception):
+                    pass
+
             # Build tool_calls entry for the assistant message
             assistant_msg["tool_calls"].append(
                 {
@@ -1968,6 +2841,19 @@ def run_experiment(
         ):
             result.completed_task = True
 
+        # Dual-mode/smart-mode escalation detection: check if simple task has become complex
+        if (reasoning_config.get("dual_mode") or reasoning_config.get("smart_mode")) and reasoning_config.get("current_mode") == "simple":
+            task_prompt = TASKS.get(task_id, {}).get("prompt", "")
+            target_file = TASKS.get(task_id, {}).get("target_file", "")
+            if detect_escalation(result.tool_calls, task_prompt, target_file):
+                reasoning_config["current_mode"] = "complex"
+                reasoning_config["escalation_detected"] = True
+                execute_tool_call._reasoning_config = reasoning_config
+                result.escalation_detected = True
+                result.escalation_turn = turn + 1
+                mode_label = "SMART" if reasoning_config.get("smart_mode") else "DUAL-MODE"
+                print(f"  ⚡ {mode_label} ESCALATION: Switched from simple → complex reasoning at turn {turn + 1}")
+
     # If we exhausted turns, mark as incomplete
     if result.turns >= max_turns:
         result.completed_task = False
@@ -1987,6 +2873,7 @@ def print_results(result: ExperimentResult):
     print(f"  Task: {result.task_id} — {result.task_name}")
     print(f"  Parameter: {result.param_name}={result.param_value}")
     print(f"  Model: {result.model}")
+    print(f"  Reasoning: {result.reasoning_mode}")
     print(f"  Timestamp: {result.timestamp}")
     print(f"")
     print(f"  COMPLIANCE METRICS:")
@@ -2054,6 +2941,156 @@ def save_result(result: ExperimentResult, output_dir: str = None):
     return filepath
 
 
+# ─── Output Quality Verification ──────────────────────────────
+
+
+def verify_output_quality(task_id: str) -> Dict[str, Any]:
+    """Verify the actual output quality of a completed task.
+    
+    Returns a dict with:
+    - syntax_ok: bool — does the file parse without errors?
+    - functional_ok: bool — does the new/modified function work correctly?
+    - backward_compat: bool — do existing functions still work? (for refactor tasks)
+    - details: str — human-readable summary
+    """
+    task = TASKS.get(task_id, {})
+    target_file = task.get("target_file", "")
+    if not target_file:
+        return {"syntax_ok": False, "functional_ok": False, "backward_compat": False, "details": "No target file"}
+    
+    full_path = os.path.join(script_dir, "..", target_file)
+    result = {"syntax_ok": False, "functional_ok": False, "backward_compat": False, "details": ""}
+    
+    # 1. Syntax check
+    try:
+        with open(full_path, "r") as f:
+            content = f.read()
+        compile(content, full_path, "exec")
+        result["syntax_ok"] = True
+    except SyntaxError as e:
+        result["details"] = f"Syntax error: {e}"
+        return result
+    
+    # 2. Import check
+    module_name = target_file.replace("/", ".").replace(".py", "")
+    try:
+        import_cmd = f"import importlib; m = importlib.import_module('{module_name}')"
+        subprocess.run(
+            ["python3", "-c", import_cmd],
+            capture_output=True, text=True, timeout=10,
+            cwd=os.path.join(script_dir, ".."),
+        )
+    except Exception as e:
+        result["details"] = f"Import error: {e}"
+        return result
+    
+    # 3. Task-specific functional verification
+    if task_id == "S" or task_id == "J":
+        # find_users_by_city should exist and work
+        verify_cmd = (
+            "python3 -c \""
+            "from bootstrap.target_large import Store, User, ShippingAddress; "
+            "s = Store(); "
+            "result = s.find_users_by_city('New York'); "
+            "assert isinstance(result, list), f'Expected list, got {type(result)}'; "
+            "result2 = s.find_users_by_city('CHICAGO'); "
+            "assert isinstance(result2, list), f'Expected list for no-match, got {type(result2)}'; "
+            "print('PASS: find_users_by_city works correctly')"
+            "\""
+        )
+    elif task_id == "T" or task_id == "K":
+        # search_products should accept new params and maintain backward compat
+        verify_cmd = (
+            "python3 -c \""
+            "from bootstrap.target_large import Store; "
+            "s = Store(); "
+            "r1 = s.search_products('laptop'); "
+            "assert isinstance(r1, list), f'Old sig failed: {type(r1)}'; "
+            "r2 = s.search_products('laptop', sort_by='name'); "
+            "assert isinstance(r2, list), f'sort_by=name failed: {type(r2)}'; "
+            "r3 = s.search_products('laptop', sort_by='price', descending=True); "
+            "assert isinstance(r3, list), f'sort_by=price desc failed: {type(r3)}'; "
+            "print('PASS: search_products refactor works with backward compat')"
+            "\""
+        )
+    elif task_id == "G":
+        # find_by_name should exist and work
+        verify_cmd = (
+            "python3 -c \""
+            "from bootstrap.target_medium import Item, find_by_name; "
+            "items = [Item('Apple', 1.0, 'fruit'), Item('Banana', 0.5, 'fruit'), Item('Apricot', 2.0, 'fruit')]; "
+            "result = find_by_name(items, 'ap'); "
+            "assert len(result) == 2, f'Expected 2, got {len(result)}'; "
+            "print('PASS: find_by_name works')"
+            "\""
+        )
+    elif task_id == "H" or task_id == "N" or task_id == "O":
+        # validate_item should return dict with is_valid and errors
+        verify_cmd = (
+            "python3 -c \""
+            "from bootstrap.target_medium import validate_item; "
+            "result = validate_item({'name': 'test', 'value': 1.0, 'category': 'cat'}); "
+            "assert isinstance(result, dict), f'Expected dict, got {type(result)}'; "
+            "assert 'is_valid' in result, f'Missing is_valid key'; "
+            "assert 'errors' in result, f'Missing errors key'; "
+            "print('PASS: validate_item returns dict with is_valid and errors')"
+            "\""
+        )
+    else:
+        # Generic: just check syntax and import
+        verify_cmd = f"python3 -c \"import {module_name}; print('PASS: module imports')\""
+    
+    try:
+        proc = subprocess.run(
+            verify_cmd, shell=True, capture_output=True, text=True, timeout=15,
+            cwd=os.path.join(script_dir, ".."),
+        )
+        if "PASS" in proc.stdout:
+            result["functional_ok"] = True
+            result["details"] = proc.stdout.strip()
+        else:
+            result["details"] = f"Functional test failed: {proc.stdout[:200]} {proc.stderr[:200]}"
+    except subprocess.TimeoutExpired:
+        result["details"] = "Functional test timed out"
+    except Exception as e:
+        result["details"] = f"Functional test error: {e}"
+    
+    # 4. Backward compatibility check (for refactor tasks)
+    if task_id in ("T", "K", "H", "N", "O", "R", "V"):
+        # Check that existing methods still work
+        if task_id in ("T", "K", "R", "V"):
+            compat_cmd = (
+                "python3 -c \""
+                "from bootstrap.target_large import Store; "
+                "s = Store(); "
+                "r = s.search_products('test'); "
+                "assert isinstance(r, list), f'Backward compat broken: {type(r)}'; "
+                "print('PASS: backward compat OK')"
+                "\""
+            )
+        else:
+            compat_cmd = (
+                "python3 -c \""
+                "from bootstrap.target_medium import validate_item; "
+                "result = validate_item({'name': 'x', 'value': 1.0, 'category': 'y'}); "
+                "print('PASS: backward compat OK')"
+                "\""
+            )
+        try:
+            proc = subprocess.run(
+                compat_cmd, shell=True, capture_output=True, text=True, timeout=15,
+                cwd=os.path.join(script_dir, ".."),
+            )
+            if "PASS" in proc.stdout:
+                result["backward_compat"] = True
+            else:
+                result["details"] += f" | Backward compat failed: {proc.stderr[:200]}"
+        except Exception:
+            pass
+    
+    return result
+
+
 # ─── Model-Adaptive Configs ──────────────────────────────────
 
 MODEL_CONFIGS = {
@@ -2082,6 +3119,264 @@ def get_model_config(model: str) -> Dict:
     if "minimax" in model.lower() or "m2" in model.lower():
         return MODEL_CONFIGS["minimax-m2.5"]
     return MODEL_CONFIGS["default"]
+
+
+# ─── Optimized Experiment Runner ────────────────────────────────
+
+
+def run_optimized_experiment(
+    tasks: List[str] = None,
+    reasoning_modes: List[str] = None,
+    model: str = MINIMAX_MODEL,
+    base_url: str = None,
+    max_turns: int = 20,
+    reps: int = 1,
+) -> List[Dict]:
+    """Run optimized experiments comparing only effective reasoning modes.
+    
+    Tests only configs that produced results in previous experiments:
+    - off (baseline)
+    - all (best on simple tasks)
+    - adaptive (first attempt)
+    - adaptive_v2 (decision-surfacing + task-complexity)
+    - adaptive_v3 (coherent guidance for simple + decision-surfacing for complex)
+    
+    Adds output quality verification after each run.
+    """
+    if tasks is None:
+        tasks = ["S", "T"]
+    if reasoning_modes is None:
+        reasoning_modes = ["off", "all", "adaptive", "adaptive_v2", "adaptive_v3"]
+    if base_url is None:
+        base_url = DEFAULT_BASE_URL if model == DEFAULT_MODEL else None
+
+    all_results = []
+    
+    for rep in range(reps):
+        for task_id in tasks:
+            for mode in reasoning_modes:
+                print(f"\n{'=' * 70}")
+                print(f"OPTIMIZED EXPERIMENT: Rep {rep+1}/{reps}, Task {task_id}, Reasoning: {mode}")
+                print(f"{'=' * 70}")
+                
+                # Reset target file
+                task = TASKS.get(task_id)
+                if task and "target_file" in task:
+                    _reset_target_file(task["target_file"])
+                
+                # Reset re-read counter
+                if hasattr(execute_tool_call, "files_read_count"):
+                    execute_tool_call.files_read_count = {}
+                
+                # Run experiment
+                result = run_experiment(
+                    task_id=task_id,
+                    model=model,
+                    base_url=base_url,
+                    system_prompt="prescriptive",
+                    max_turns=max_turns,
+                    reasoning_mode=mode,
+                )
+                
+                # Verify output quality
+                quality = verify_output_quality(task_id)
+                result.quality_syntax = quality["syntax_ok"]
+                result.quality_functional = quality["functional_ok"]
+                result.quality_backward_compat = quality["backward_compat"]
+                result.quality_details = quality["details"]
+                
+                print_results(result)
+                print(f"\n  OUTPUT QUALITY:")
+                print(f"    Syntax OK:       {'✅' if result.quality_syntax else '❌'}")
+                print(f"    Functional OK:   {'✅' if result.quality_functional else '❌'}")
+                print(f"    Backward Compat: {'✅' if result.quality_backward_compat else '❌' if task_id in ('T', 'K', 'H', 'N', 'O', 'R', 'V') else 'N/A'}")
+                print(f"    Details:         {result.quality_details[:100]}")
+                
+                save_result(result)
+                all_results.append(result.to_dict())
+                
+                # Reset target file for next run
+                if task and "target_file" in task:
+                    _reset_target_file(task["target_file"])
+
+    # Print summary table
+    print(f"\n{'=' * 70}")
+    print(f"OPTIMIZED EXPERIMENT SUMMARY")
+    print(f"{'=' * 70}")
+    print(f"{'Config':<15} {'Task':<5} {'Turns':<7} {'InpTok':<9} {'Compl':<6} {'Syn':<4} {'Func':<5} {'BComp':<5} {'Esc':<4}")
+    print(f"{'-'*70}")
+    
+    for r in all_results:
+        mode = r["reasoning_mode"]
+        task = r["task_id"]
+        turns = r["turns"]
+        inp_tok = r["total_input_tokens"]
+        compl = "✅" if r["completion"] else "❌"
+        syn = "✅" if r["quality_syntax"] else "❌"
+        func = "✅" if r["quality_functional"] else "❌"
+        bcomp = "✅" if r["quality_backward_compat"] else ("N/A" if task not in ("T", "K", "H", "N", "O", "R", "V") else "❌")
+        esc = "⚡" if r.get("escalation_detected") else "-"
+        print(f"{mode:<15} {task:<5} {turns:<7} {inp_tok:<9} {compl:<6} {syn:<4} {func:<5} {bcomp:<5} {esc:<4}")
+    
+    # Aggregate by config
+    print(f"\n{'=' * 70}")
+    print(f"AGGREGATE BY CONFIG (averages across tasks)")
+    print(f"{'=' * 70}")
+    for mode in reasoning_modes:
+        mode_results = [r for r in all_results if r["reasoning_mode"] == mode]
+        if not mode_results:
+            continue
+        avg_turns = sum(r["turns"] for r in mode_results) / len(mode_results)
+        avg_tokens = sum(r["total_input_tokens"] for r in mode_results) / len(mode_results)
+        completion_rate = sum(1 for r in mode_results if r["completion"]) / len(mode_results)
+        func_rate = sum(1 for r in mode_results if r["quality_functional"]) / len(mode_results)
+        print(f"  {mode:<15} avg_turns={avg_turns:.1f}  avg_tokens={avg_tokens:,.0f}  completion={completion_rate:.0%}  functional={func_rate:.0%}")
+    
+    return all_results
+
+
+def run_refined_experiment(
+    tasks: List[str] = None,
+    reasoning_modes: List[str] = None,
+    model: str = MINIMAX_MODEL,
+    base_url: str = None,
+    max_turns: int = 20,
+    reps: int = 3,
+) -> List[Dict]:
+    """Run refined experiments with multiple reps for statistical significance.
+    
+    Tests only the most promising configs from previous experiments:
+    - off (baseline)
+    - all (best for complex tasks)
+    - adaptive (decision-weighted)
+    - dual_mode (best for simple tasks)
+    - smart (dual_mode for simple, all for complex)
+    
+    Runs multiple reps per config and calculates mean/std for turns and tokens.
+    """
+    if tasks is None:
+        tasks = ["S", "T"]
+    if reasoning_modes is None:
+        reasoning_modes = ["off", "smart", "quality"]
+    if base_url is None:
+        base_url = DEFAULT_BASE_URL if model == DEFAULT_MODEL else None
+
+    all_results = []
+    
+    for rep in range(reps):
+        for task_id in tasks:
+            for mode in reasoning_modes:
+                print(f"\n{'=' * 70}")
+                print(f"REFINED EXPERIMENT: Rep {rep+1}/{reps}, Task {task_id}, Reasoning: {mode}")
+                print(f"{'=' * 70}")
+                
+                # Reset target file
+                task = TASKS.get(task_id)
+                if task and "target_file" in task:
+                    _reset_target_file(task["target_file"])
+                
+                # Reset re-read counter
+                if hasattr(execute_tool_call, "files_read_count"):
+                    execute_tool_call.files_read_count = {}
+                
+                # Run experiment
+                result = run_experiment(
+                    task_id=task_id,
+                    model=model,
+                    base_url=base_url,
+                    system_prompt="prescriptive",
+                    max_turns=max_turns,
+                    reasoning_mode=mode,
+                )
+                
+                # Verify output quality
+                quality = verify_output_quality(task_id)
+                result.quality_syntax = quality["syntax_ok"]
+                result.quality_functional = quality["functional_ok"]
+                result.quality_backward_compat = quality["backward_compat"]
+                result.quality_details = quality["details"]
+                
+                print_results(result)
+                print(f"\n  OUTPUT QUALITY:")
+                print(f"    Syntax OK:       {'✅' if result.quality_syntax else '❌'}")
+                print(f"    Functional OK:   {'✅' if result.quality_functional else '❌'}")
+                print(f"    Backward Compat: {'✅' if result.quality_backward_compat else '❌' if task_id in ('T', 'K', 'H', 'N', 'O', 'R', 'V') else 'N/A'}")
+                print(f"    Details:         {result.quality_details[:100]}")
+                
+                save_result(result)
+                all_results.append(result.to_dict())
+                
+                # Reset target file for next run
+                if task and "target_file" in task:
+                    _reset_target_file(task["target_file"])
+
+    # Print detailed results table
+    print(f"\n{'=' * 90}")
+    print(f"REFINED EXPERIMENT RESULTS ({reps} rep(s))")
+    print(f"{'=' * 90}")
+    print(f"{'Config':<15} {'Task':<5} {'Rep':<4} {'Turns':<7} {'InpTok':<9} {'Compl':<6} {'Syn':<4} {'Func':<5} {'BComp':<5} {'Esc':<4}")
+    print(f"{'-'*90}")
+    
+    for r in all_results:
+        mode = r["reasoning_mode"]
+        task = r["task_id"]
+        rep_num = all_results.index(r) + 1
+        turns = r["turns"]
+        inp_tok = r["total_input_tokens"]
+        compl = "✅" if r["completion"] else "❌"
+        syn = "✅" if r["quality_syntax"] else "❌"
+        func = "✅" if r["quality_functional"] else "❌"
+        bcomp = "✅" if r["quality_backward_compat"] else ("N/A" if task not in ("T", "K", "H", "N", "O", "R", "V") else "❌")
+        esc = "⚡" if r.get("escalation_detected") else "-"
+        print(f"{mode:<15} {task:<5} {rep_num:<4} {turns:<7} {inp_tok:<9} {compl:<6} {syn:<4} {func:<5} {bcomp:<5} {esc:<4}")
+    
+    # Aggregate by config × task with mean and std
+    print(f"\n{'=' * 90}")
+    print(f"AGGREGATE BY CONFIG × TASK (mean ± std)")
+    print(f"{'=' * 90}")
+    print(f"{'Config':<15} {'Task':<5} {'Reps':<5} {'Avg Turns':<12} {'Std Turns':<10} {'Avg Tokens':<12} {'Std Tokens':<12} {'Compl%':<7} {'Func%':<7}")
+    print(f"{'-'*90}")
+    
+    for mode in reasoning_modes:
+        for task_id in tasks:
+            key_results = [r for r in all_results if r["reasoning_mode"] == mode and r["task_id"] == task_id]
+            if not key_results:
+                continue
+            n = len(key_results)
+            turns_list = [r["turns"] for r in key_results]
+            tokens_list = [r["total_input_tokens"] for r in key_results]
+            completion_rate = sum(1 for r in key_results if r["completion"]) / n
+            func_rate = sum(1 for r in key_results if r["quality_functional"]) / n
+            
+            avg_turns = sum(turns_list) / n
+            std_turns = (sum((t - avg_turns)**2 for t in turns_list) / n) ** 0.5 if n > 1 else 0
+            avg_tokens = sum(tokens_list) / n
+            std_tokens = (sum((t - avg_tokens)**2 for t in tokens_list) / n) ** 0.5 if n > 1 else 0
+            
+            print(f"{mode:<15} {task_id:<5} {n:<5} {avg_turns:<12.1f} {std_turns:<10.1f} {avg_tokens:<12,.0f} {std_tokens:<12,.0f} {completion_rate:<7.0%} {func_rate:<7.0%}")
+    
+    # Overall aggregate by config
+    print(f"\n{'=' * 90}")
+    print(f"OVERALL AGGREGATE BY CONFIG (all tasks, all reps)")
+    print(f"{'=' * 90}")
+    for mode in reasoning_modes:
+        mode_results = [r for r in all_results if r["reasoning_mode"] == mode]
+        if not mode_results:
+            continue
+        n = len(mode_results)
+        turns_list = [r["turns"] for r in mode_results]
+        tokens_list = [r["total_input_tokens"] for r in mode_results]
+        completion_rate = sum(1 for r in mode_results if r["completion"]) / n
+        func_rate = sum(1 for r in mode_results if r["quality_functional"]) / n
+        
+        avg_turns = sum(turns_list) / n
+        std_turns = (sum((t - avg_turns)**2 for t in turns_list) / n) ** 0.5 if n > 1 else 0
+        avg_tokens = sum(tokens_list) / n
+        std_tokens = (sum((t - avg_tokens)**2 for t in tokens_list) / n) ** 0.5 if n > 1 else 0
+        
+        print(f"  {mode:<15} avg_turns={avg_turns:.1f}±{std_turns:.1f}  avg_tokens={avg_tokens:,.0f}±{std_tokens:,.0f}  completion={completion_rate:.0%}  functional={func_rate:.0%}")
+    
+    return all_results
 
 
 def _reset_target_file(filepath: str):
@@ -2136,6 +3431,7 @@ def run_ab_test(
     base_url: str = None,
     reps: int = 1,
     max_turns: int = 20,
+    reasoning_mode: str = "off",
 ) -> List[ExperimentResult]:
     """Run A/B tests across multiple tasks and system prompt configs."""
     if tasks is None:
@@ -2171,6 +3467,7 @@ def run_ab_test(
                     base_url=base_url,
                     system_prompt=config,
                     max_turns=max_turns,
+                    reasoning_mode=reasoning_mode,
                 )
                 results.append(result)
                 print_results(result)
@@ -2220,6 +3517,7 @@ def run_batch_experiments(
     models: List[str] = None,
     system_prompts: List[str] = None,
     max_turns: int = 20,
+    reasoning_mode: str = "off",
 ) -> List[ExperimentResult]:
     """Run a batch of experiments across tasks, models, and system prompts."""
     if tasks is None:
@@ -2253,6 +3551,7 @@ def run_batch_experiments(
                     base_url=base_url,
                     system_prompt=sp,
                     max_turns=max_turns,
+                    reasoning_mode=reasoning_mode,
                 )
                 results.append(result)
                 print_results(result)
@@ -3085,6 +4384,52 @@ def main():
         help="Use model-adaptive config (auto-select system prompt, max tokens, max turns)",
     )
     parser.add_argument(
+        "--optimized",
+        action="store_true",
+        help="Run optimized experiment: only effective configs with output quality verification",
+    )
+    parser.add_argument(
+        "--optimized-modes",
+        type=str,
+        default="off,adaptive,dual_mode",
+        help="Comma-separated reasoning modes for optimized experiment (default: off,adaptive,dual_mode)",
+    )
+    parser.add_argument(
+        "--optimized-tasks",
+        type=str,
+        default="S,T",
+        help="Comma-separated task IDs for optimized experiment (default: S,T)",
+    )
+    parser.add_argument(
+        "--optimized-reps",
+        type=int,
+        default=1,
+        help="Number of repetitions per config in optimized experiment (default: 1)",
+    )
+    parser.add_argument(
+        "--refined",
+        action="store_true",
+        help="Run refined experiment: multiple reps with statistical analysis (mean ± std)",
+    )
+    parser.add_argument(
+        "--refined-modes",
+        type=str,
+        default="off,smart,quality",
+        help="Comma-separated reasoning modes for refined experiment (default: off,smart,quality)",
+    )
+    parser.add_argument(
+        "--refined-tasks",
+        type=str,
+        default="S,T",
+        help="Comma-separated task IDs for refined experiment (default: S,T)",
+    )
+    parser.add_argument(
+        "--refined-reps",
+        type=int,
+        default=3,
+        help="Number of repetitions per config in refined experiment (default: 3)",
+    )
+    parser.add_argument(
         "--active-write-resume",
         action="store_true",
         help="Run active write resume experiment (simulates truncated write)",
@@ -3099,6 +4444,12 @@ def main():
         type=int,
         default=4,
         help="Number of turns for Phase 1 in cross-session resume (default: 4)",
+    )
+    parser.add_argument(
+        "--reasoning",
+        choices=["off", "nbl", "navigate", "session", "bc", "all", "adaptive", "adaptive_v2", "adaptive_v3", "dual_mode", "smart", "quality", "file"],
+        default="off",
+        help="Reasoning injection mode: off (baseline), nbl (Layer A), navigate (Layer B), session (Layer C), bc (B+C), all (A+B+C), adaptive (decision-weighted with completion gate), adaptive_v2 (decision-surfacing + task-complexity), adaptive_v3 (coherent guidance for simple + decision-surfacing for complex), dual_mode (starts simple, switches to complex on escalation), smart (dual_mode for simple tasks, all for complex tasks), quality (smart + task reasoning for complex tasks — helps model understand WHAT to implement), file (read from behavior_primitives.json)",
     )
 
     args = parser.parse_args()
@@ -3130,6 +4481,8 @@ def main():
         print("    compress_verbosity: nbl_only | nbl_compact | full_state")
         print("  Gradient Warnings:")
         print("    gradient_warning: include | exclude")
+        print("  Reasoning Injection:")
+        print("    reasoning: off | nbl | navigate | session | bc | all | file")
         print("  Model-Adaptive Configs:")
         for model_name, config in MODEL_CONFIGS.items():
             print(
@@ -3147,6 +4500,7 @@ def main():
             model=args.model,
             reps=args.ab_reps,
             max_turns=args.max_turns,
+            reasoning_mode=args.reasoning,
         )
         return 0
 
@@ -3160,6 +4514,35 @@ def main():
             models=models,
             system_prompts=system_prompts,
             max_turns=args.max_turns,
+            reasoning_mode=args.reasoning,
+        )
+        return 0
+
+    # Handle optimized experiment mode
+    if args.optimized:
+        tasks = args.optimized_tasks.split(",")
+        modes = args.optimized_modes.split(",")
+        results = run_optimized_experiment(
+            tasks=tasks,
+            reasoning_modes=modes,
+            model=args.model,
+            base_url=args.base_url if args.base_url != DEFAULT_BASE_URL else None,
+            max_turns=args.max_turns,
+            reps=args.optimized_reps,
+        )
+        return 0
+
+    # Handle refined experiment mode
+    if args.refined:
+        tasks = args.refined_tasks.split(",")
+        modes = args.refined_modes.split(",")
+        results = run_refined_experiment(
+            tasks=tasks,
+            reasoning_modes=modes,
+            model=args.model,
+            base_url=args.base_url if args.base_url != DEFAULT_BASE_URL else None,
+            max_turns=args.max_turns,
+            reps=args.refined_reps,
         )
         return 0
 
@@ -3223,6 +4606,7 @@ def main():
         param_overrides=param_overrides,
         suggested_next=args.suggested_next,
         max_turns=max_turns,
+        reasoning_mode=args.reasoning,
     )
 
     # Print and save results
