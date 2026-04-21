@@ -1,0 +1,20 @@
+{
+  "task_id": "W",
+  "task_name": "Cross-session resume test (large file)",
+  "param_name": "cross_session",
+  "param_value": "phase2",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-14T19:59:47.154570",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_reasoning_tokens": 0,
+  "turns": 0,
+  "tool_calls": []
+}

@@ -1,0 +1,327 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products to support sorting (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5-0716",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T17:47:25.591065",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 126081,
+  "total_output_tokens": 1138,
+  "total_reasoning_tokens": 619,
+  "token_efficiency": 110.8,
+  "turns": 20,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1745,
+      "output_tokens": 56,
+      "reasoning_tokens": 31,
+      "cumulative_input": 1745,
+      "cumulative_output": 56
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1819,
+      "output_tokens": 44,
+      "reasoning_tokens": 18,
+      "cumulative_input": 3564,
+      "cumulative_output": 100
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2344,
+      "output_tokens": 65,
+      "reasoning_tokens": 39,
+      "cumulative_input": 5908,
+      "cumulative_output": 165
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2869,
+      "output_tokens": 53,
+      "reasoning_tokens": 27,
+      "cumulative_input": 8777,
+      "cumulative_output": 218
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3394,
+      "output_tokens": 53,
+      "reasoning_tokens": 27,
+      "cumulative_input": 12171,
+      "cumulative_output": 271
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3919,
+      "output_tokens": 53,
+      "reasoning_tokens": 27,
+      "cumulative_input": 16090,
+      "cumulative_output": 324
+    },
+    {
+      "turn": 7,
+      "input_tokens": 4444,
+      "output_tokens": 58,
+      "reasoning_tokens": 32,
+      "cumulative_input": 20534,
+      "cumulative_output": 382
+    },
+    {
+      "turn": 8,
+      "input_tokens": 4969,
+      "output_tokens": 55,
+      "reasoning_tokens": 29,
+      "cumulative_input": 25503,
+      "cumulative_output": 437
+    },
+    {
+      "turn": 9,
+      "input_tokens": 5494,
+      "output_tokens": 60,
+      "reasoning_tokens": 34,
+      "cumulative_input": 30997,
+      "cumulative_output": 497
+    },
+    {
+      "turn": 10,
+      "input_tokens": 6019,
+      "output_tokens": 60,
+      "reasoning_tokens": 34,
+      "cumulative_input": 37016,
+      "cumulative_output": 557
+    },
+    {
+      "turn": 11,
+      "input_tokens": 6544,
+      "output_tokens": 58,
+      "reasoning_tokens": 32,
+      "cumulative_input": 43560,
+      "cumulative_output": 615
+    },
+    {
+      "turn": 12,
+      "input_tokens": 7069,
+      "output_tokens": 60,
+      "reasoning_tokens": 34,
+      "cumulative_input": 50629,
+      "cumulative_output": 675
+    },
+    {
+      "turn": 13,
+      "input_tokens": 7594,
+      "output_tokens": 60,
+      "reasoning_tokens": 34,
+      "cumulative_input": 58223,
+      "cumulative_output": 735
+    },
+    {
+      "turn": 14,
+      "input_tokens": 8119,
+      "output_tokens": 49,
+      "reasoning_tokens": 23,
+      "cumulative_input": 66342,
+      "cumulative_output": 784
+    },
+    {
+      "turn": 15,
+      "input_tokens": 8644,
+      "output_tokens": 62,
+      "reasoning_tokens": 36,
+      "cumulative_input": 74986,
+      "cumulative_output": 846
+    },
+    {
+      "turn": 16,
+      "input_tokens": 9169,
+      "output_tokens": 60,
+      "reasoning_tokens": 34,
+      "cumulative_input": 84155,
+      "cumulative_output": 906
+    },
+    {
+      "turn": 17,
+      "input_tokens": 9694,
+      "output_tokens": 63,
+      "reasoning_tokens": 37,
+      "cumulative_input": 93849,
+      "cumulative_output": 969
+    },
+    {
+      "turn": 18,
+      "input_tokens": 10219,
+      "output_tokens": 51,
+      "reasoning_tokens": 25,
+      "cumulative_input": 104068,
+      "cumulative_output": 1020
+    },
+    {
+      "turn": 19,
+      "input_tokens": 10744,
+      "output_tokens": 60,
+      "reasoning_tokens": 34,
+      "cumulative_input": 114812,
+      "cumulative_output": 1080
+    },
+    {
+      "turn": 20,
+      "input_tokens": 11269,
+      "output_tokens": 58,
+      "reasoning_tokens": 32,
+      "cumulative_input": 126081,
+      "cumulative_output": 1138
+    }
+  ],
+  "thread_id": "immortus:thread-6829-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 7
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 10
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 11
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 12
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 13
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 14
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 15
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 16
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 17
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 18
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 19
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 20
+    }
+  ]
+}

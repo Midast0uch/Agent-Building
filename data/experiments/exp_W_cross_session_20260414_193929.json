@@ -1,0 +1,111 @@
+{
+  "task_id": "W",
+  "task_name": "Cross-session resume test (large file)",
+  "param_name": "cross_session",
+  "param_value": "phase2",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-14T19:39:05.701818",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 40398,
+  "total_output_tokens": 1604,
+  "total_reasoning_tokens": 0,
+  "turns": 13,
+  "tool_calls": [
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "INTERRUPTED SESSION bootstrap"
+      },
+      "turn": 2
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "Cross-session resume test"
+      },
+      "turn": 3
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def \\|class \" bootstrap/target_large.py | head -30"
+      },
+      "turn": 6
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "interrupted_session_W",
+        "limit": 1
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '9,35p' bootstrap/target_large.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "class ShippingAddress:\n    street: str",
+        "new_text": "@dataclass\nclass ShippingAddress:\n    street: str"
+      },
+      "turn": 9
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "description": "Added @dataclass decorator to ShippingAddress class"
+      },
+      "turn": 10
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -m py_compile bootstrap/target_large.py && echo \"Syntax OK\""
+      },
+      "turn": 11
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "result": "pass",
+        "description": "Syntax verification after adding @dataclass to ShippingAddress"
+      },
+      "turn": 12
+    }
+  ]
+}

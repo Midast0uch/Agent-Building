@@ -1,0 +1,177 @@
+{
+  "task_id": "H",
+  "task_name": "Chain anchor resume after simulated compaction",
+  "param_name": "blindspot",
+  "param_value": "task_H_minimal",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T11:43:23.935294",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 32308,
+  "total_output_tokens": 620,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 52.1,
+  "turns": 10,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1473,
+      "output_tokens": 100,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1473,
+      "cumulative_output": 100
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1599,
+      "output_tokens": 42,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3072,
+      "cumulative_output": 142
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2133,
+      "output_tokens": 65,
+      "reasoning_tokens": 0,
+      "cumulative_input": 5205,
+      "cumulative_output": 207
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2668,
+      "output_tokens": 55,
+      "reasoning_tokens": 0,
+      "cumulative_input": 7873,
+      "cumulative_output": 262
+    },
+    {
+      "turn": 5,
+      "input_tokens": 2718,
+      "output_tokens": 44,
+      "reasoning_tokens": 0,
+      "cumulative_input": 10591,
+      "cumulative_output": 306
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3255,
+      "output_tokens": 71,
+      "reasoning_tokens": 0,
+      "cumulative_input": 13846,
+      "cumulative_output": 377
+    },
+    {
+      "turn": 7,
+      "input_tokens": 3858,
+      "output_tokens": 80,
+      "reasoning_tokens": 0,
+      "cumulative_input": 17704,
+      "cumulative_output": 457
+    },
+    {
+      "turn": 8,
+      "input_tokens": 4340,
+      "output_tokens": 52,
+      "reasoning_tokens": 0,
+      "cumulative_input": 22044,
+      "cumulative_output": 509
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4838,
+      "output_tokens": 56,
+      "reasoning_tokens": 0,
+      "cumulative_input": 26882,
+      "cumulative_output": 565
+    },
+    {
+      "turn": 10,
+      "input_tokens": 5426,
+      "output_tokens": 55,
+      "reasoning_tokens": 0,
+      "cumulative_input": 32308,
+      "cumulative_output": 620
+    }
+  ],
+  "thread_id": "immortus:thread-b2b2-imal",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cat bootstrap/pin.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "wc -l bootstrap/pin.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "head -200 bootstrap/pin.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '100,250p' bootstrap/pin.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '50,100p' bootstrap/pin.py"
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '250,400p' bootstrap/pin.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '400,550p' bootstrap/pin.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"add_argument\" bootstrap/pin.py | head -40"
+      },
+      "turn": 10
+    }
+  ]
+}

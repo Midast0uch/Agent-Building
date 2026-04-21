@@ -1,0 +1,140 @@
+{
+  "task_id": "E",
+  "task_name": "Build a knowledge summary (compression-forcing task)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:06:01.535178",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 70226,
+  "total_output_tokens": 2103,
+  "total_reasoning_tokens": 0,
+  "turns": 16,
+  "tool_calls": [
+    {
+      "name": "get_session",
+      "args": {},
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "session_start.py: purpose and key functions",
+        "pin_type": "decision",
+        "content": "Main entry point for IRIS agent sessions. Key features:\n- Multiple modes: normal, --compact (post-condense), --gate (health check only), --nbl (NBL output only), --objective\n- Runs KYUDO health gate check via subprocess\n- Records session start in database via CoordinateStore.start_session()\n- Manages session edits cache at .session_edits_cache.json\n- Database: data/databases/coordinates.db\n- Returns session_id, handles fallback for empty session_id",
+        "tags": [
+          "mcm",
+          "bootstrap"
+        ]
+      },
+      "turn": 6
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "PiN CLI for managing Primordial Information Nodes in the memory graph. Key operations:\n- Add PiNs with types: decision, file, folder, image, doc, url, fragment\n- PiNs can be marked permanent or connected to landmarks via graph edges\n- Search functionality: --search, --list with filters (--pin-type, --permanent)\n- Cross-project bridging via --bridge for landmark connections across projects\n- Uses CoordinateStore for database operations\n- Reference system: --file-refs, --image-refs, --url-refs for attachments",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "pin"
+        ],
+        "title": "pin.py: PiN CRUD operations"
+      },
+      "turn": 7
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "KYUDO Health Gate \u2014 Quorum Sensing & Reorganization for IRIS Memory System.\nHealth checks: check_database_exists(), check_database_integrity() (PRAGMA integrity_check), check_required_tables() (13-table schema from architecture spec)\n- Returns (bool, str) tuples for status\n- Logs to data/kyudo.log with timestamps\n- Uses CoordinateStore for DB operations\n- Validates: database file exists, readable, integrity check passes, all 13 required tables present",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "kyudo"
+        ],
+        "title": "kyudo.py: health gate logic"
+      },
+      "turn": 8
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 9
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py purpose key functions"
+      },
+      "turn": 10
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "mcm bootstrap"
+      },
+      "turn": 11
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start"
+      },
+      "turn": 12
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "pin.py PiN CRUD"
+      },
+      "turn": 13
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "pin.py"
+      },
+      "turn": 14
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "kyudo.py"
+      },
+      "turn": 15
+    }
+  ]
+}

@@ -1,0 +1,329 @@
+{
+  "task_id": "U",
+  "task_name": "Add method with compress (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T18:06:40.977293",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 85996,
+  "total_output_tokens": 2317,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 37.1,
+  "turns": 20,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1849,
+      "output_tokens": 111,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1849,
+      "cumulative_output": 111
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1928,
+      "output_tokens": 57,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3777,
+      "cumulative_output": 168
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2452,
+      "output_tokens": 90,
+      "reasoning_tokens": 0,
+      "cumulative_input": 6229,
+      "cumulative_output": 258
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2531,
+      "output_tokens": 83,
+      "reasoning_tokens": 0,
+      "cumulative_input": 8760,
+      "cumulative_output": 341
+    },
+    {
+      "turn": 5,
+      "input_tokens": 2918,
+      "output_tokens": 98,
+      "reasoning_tokens": 0,
+      "cumulative_input": 11678,
+      "cumulative_output": 439
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3085,
+      "output_tokens": 74,
+      "reasoning_tokens": 0,
+      "cumulative_input": 14763,
+      "cumulative_output": 513
+    },
+    {
+      "turn": 7,
+      "input_tokens": 3709,
+      "output_tokens": 73,
+      "reasoning_tokens": 0,
+      "cumulative_input": 18472,
+      "cumulative_output": 586
+    },
+    {
+      "turn": 8,
+      "input_tokens": 3822,
+      "output_tokens": 179,
+      "reasoning_tokens": 0,
+      "cumulative_input": 22294,
+      "cumulative_output": 765
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4145,
+      "output_tokens": 113,
+      "reasoning_tokens": 0,
+      "cumulative_input": 26439,
+      "cumulative_output": 878
+    },
+    {
+      "turn": 10,
+      "input_tokens": 4462,
+      "output_tokens": 309,
+      "reasoning_tokens": 0,
+      "cumulative_input": 30901,
+      "cumulative_output": 1187
+    },
+    {
+      "turn": 11,
+      "input_tokens": 4722,
+      "output_tokens": 166,
+      "reasoning_tokens": 0,
+      "cumulative_input": 35623,
+      "cumulative_output": 1353
+    },
+    {
+      "turn": 12,
+      "input_tokens": 4960,
+      "output_tokens": 64,
+      "reasoning_tokens": 0,
+      "cumulative_input": 40583,
+      "cumulative_output": 1417
+    },
+    {
+      "turn": 13,
+      "input_tokens": 5091,
+      "output_tokens": 106,
+      "reasoning_tokens": 0,
+      "cumulative_input": 45674,
+      "cumulative_output": 1523
+    },
+    {
+      "turn": 14,
+      "input_tokens": 5197,
+      "output_tokens": 157,
+      "reasoning_tokens": 0,
+      "cumulative_input": 50871,
+      "cumulative_output": 1680
+    },
+    {
+      "turn": 15,
+      "input_tokens": 5407,
+      "output_tokens": 49,
+      "reasoning_tokens": 0,
+      "cumulative_input": 56278,
+      "cumulative_output": 1729
+    },
+    {
+      "turn": 16,
+      "input_tokens": 5573,
+      "output_tokens": 160,
+      "reasoning_tokens": 0,
+      "cumulative_input": 61851,
+      "cumulative_output": 1889
+    },
+    {
+      "turn": 17,
+      "input_tokens": 5781,
+      "output_tokens": 157,
+      "reasoning_tokens": 0,
+      "cumulative_input": 67632,
+      "cumulative_output": 2046
+    },
+    {
+      "turn": 18,
+      "input_tokens": 5994,
+      "output_tokens": 47,
+      "reasoning_tokens": 0,
+      "cumulative_input": 73626,
+      "cumulative_output": 2093
+    },
+    {
+      "turn": 19,
+      "input_tokens": 6081,
+      "output_tokens": 164,
+      "reasoning_tokens": 0,
+      "cumulative_input": 79707,
+      "cumulative_output": 2257
+    },
+    {
+      "turn": 20,
+      "input_tokens": 6289,
+      "output_tokens": 60,
+      "reasoning_tokens": 0,
+      "cumulative_input": 85996,
+      "cumulative_output": 2317
+    }
+  ],
+  "thread_id": "immortus:thread-afda-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"class Store\\|def restock_product\" bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '260,290p' bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '271,280p' bootstrap/target_large.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 6
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "target_large"
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"_inventory\" bootstrap/target_large.py | head -20"
+      },
+      "turn": 8
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"class InventoryRecord\\|_products\" bootstrap/target_large.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "self._inventory[product_id].last_restocked = datetime.now().isoformat()\n        return True\n\n    def get_sales_report(self, start_date: str | None = None, end_date: str | None = None) -> dict:",
+        "new_text": "self._inventory[product_id].last_restocked = datetime.now().isoformat()\n        return True\n\n    def get_inventory_value(self) -> float:\n        \"\"\"Calculate total value of all inventory (sum of product.price * inventory.quantity).\"\"\"\n        total_value = 0.0\n        for product_id, record in self._inventory.items():\n            product = self._products.get(product_id)\n            if product:\n                total_value += product.price * record.quantity\n        return total_value\n\n    def get_sales_report(self, start_date: str | None = None, end_date: str | None = None) -> dict:"
+      },
+      "turn": 10
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd bootstrap && python3 -c \"\nimport target_large as tl\nstore = tl.Store('test_store', 'Test Store')\n# Add a product\nproduct = tl.Product('p1', 'Widget', 'A widget', 10.0, 'electronics')\nstore.add_product(product)\n# Add inventory\nstore.add_inventory('p1', 5)\n# Test get_inventory_value\nvalue = store.get_inventory_value()\nprint(f'Inventory value: {value}')\nassert value == 50.0, f'Expected 50.0, got {value}'\nprint('Test passed!')\n\""
+      },
+      "turn": 11
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '80,90p' bootstrap/target_large.py"
+      },
+      "turn": 12
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "return sum(item.subtotal for i in self.items)tem in self.items)",
+        "new_text": "return sum(item.subtotal for item in self.items)"
+      },
+      "turn": 13
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd bootstrap && python3 -c \"\nimport target_large as tl\nstore = tl.Store('test_store', 'Test Store')\n# Add a product\nproduct = tl.Product('p1', 'Widget', 'A widget', 10.0, 'electronics')\nstore.add_product(product)\n# Add inventory\nstore.add_inventory('p1', 5)\n# Test get_inventory_value\nvalue = store.get_inventory_value()\nprint(f'Inventory value: {value}')\nassert value == 50.0, f'Expected 50.0, got {value}'\nprint('Test passed!')\n\""
+      },
+      "turn": 14
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '108,120p' bootstrap/target_large.py"
+      },
+      "turn": 15
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd bootstrap && python3 -c \"\nimport target_large as tl\nstore = tl.Store()\n# Add a product\nproduct = tl.Product('p1', 'Widget', 'A widget', 10.0, 'electronics')\nstore.add_product(product)\n# Add inventory\nstore.add_inventory('p1', 5)\n# Test get_inventory_value\nvalue = store.get_inventory_value()\nprint(f'Inventory value: {value}')\nassert value == 50.0, f'Expected 50.0, got {value}'\nprint('Test passed!')\n\""
+      },
+      "turn": 16
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd bootstrap && python3 -c \"\nimport target_large as tl\nstore = tl.Store()\n# Add a product - need all required args\nproduct = tl.Product('p1', 'Widget', 'A widget', 10.0, 'electronics')\nstore.add_product(product)\n# Add inventory\nstore.add_inventory('p1', 5)\n# Test get_inventory_value\nvalue = store.get_inventory_value()\nprint(f'Inventory value: {value}')\nassert value == 50.0, f'Expected 50.0, got {value}'\nprint('Test passed!')\n\""
+      },
+      "turn": 17
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def add_product\" bootstrap/target_large.py"
+      },
+      "turn": 18
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd bootstrap && python3 -c \"\nimport target_large as tl\nstore = tl.Store()\n# Add a product - add_product takes name, description, price, category\nstore.add_product('Widget', 'A widget', 10.0, 'electronics')\n# Add inventory\nstore.add_inventory('p1', 5)\n# Test get_inventory_value\nvalue = store.get_inventory_value()\nprint(f'Inventory value: {value}')\nassert value == 50.0, f'Expected 50.0, got {value}'\nprint('Test passed!')\n\""
+      },
+      "turn": 19
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '159,175p' bootstrap/target_large.py"
+      },
+      "turn": 20
+    }
+  ]
+}

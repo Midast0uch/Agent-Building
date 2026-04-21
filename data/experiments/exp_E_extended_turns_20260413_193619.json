@@ -1,0 +1,165 @@
+{
+  "task_id": "E",
+  "task_name": "Build a knowledge summary (compression-forcing task)",
+  "param_name": "extended_turns",
+  "param_value": "30",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:35:40.273309",
+  "navigate_rate": 1.0,
+  "verify_rate": 0.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 79319,
+  "total_output_tokens": 2516,
+  "total_reasoning_tokens": 0,
+  "turns": 19,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "session_start.py: purpose and key functions",
+        "pin_type": "decision",
+        "content": "Main entry point for IRIS Paired Read-Write System with Integrated NBL. Supports multiple CLI modes: --compact (short output), --gate (run health check only), --nbl (output NBL sequence), --objective (set task objective). Key functions: run_kyudo() - executes health gate subprocess and returns exit code/message, handles timeouts and permission errors. Uses CoordinateStore from coordinates module, database at data/databases/coordinates.db.",
+        "tags": [
+          "mcm",
+          "bootstrap"
+        ]
+      },
+      "turn": 7
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "pin_type": "decision",
+        "content": "PiN CLI for managing Primordial Information Nodes - knowledge anchors in memory graph. Supports adding nodes with types: decision, doc, image, url, file, fragment. Each node can have content, file-refs, image-refs, url-refs, tags, and permanent flag. CRUD operations: --add (create), --search (query), --list (view all or by type), --link (create graph edges between nodes), --bridge (cross-project landmark bridging). Uses CoordinateStore backend.",
+        "tags": [
+          "mcm",
+          "pin"
+        ],
+        "title": "pin.py: PiN CRUD operations"
+      },
+      "turn": 8
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "KYUDO Health Gate - Quorum Sensing & Reorganization for IRIS Memory System. Performs health checks on database: check_database_exists() - verifies readable file, check_database_integrity() - runs PRAGMA integrity_check, check_required_tables() - validates 13-table schema. Writes logs to data/kyudo.log with timestamps. Used as pre-flight check before agent sessions begin.",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "kyudo"
+        ],
+        "title": "kyudo.py: health gate logic"
+      },
+      "turn": 9
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 10
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py pin.py kyudo.py"
+      },
+      "turn": 11
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start"
+      },
+      "turn": 12
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "pin.py PiN CRUD"
+      },
+      "turn": 13
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "pin.py"
+      },
+      "turn": 14
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "kyudo.py"
+      },
+      "turn": 15
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "data/experiments/SUMMARY.md"
+      },
+      "turn": 16
+    },
+    {
+      "name": "write_file",
+      "args": {
+        "file": "data/experiments/SUMMARY.md",
+        "content": "# MCM System Knowledge Summary\n\n## 1. bootstrap/session_start.py \u2014 Main Entry Point\n**Purpose:** Main entry point for IRIS Paired Read-Write System with Integrated NBL.\n\n**Key Functions:**\n- `run_kyudo()` \u2014 Executes health gate subprocess, handles timeouts and permission errors\n- Supports CLI modes: `--compact` (short output), `--gate` (health check only), `--nbl` (NBL sequence), `--objective` (set task)\n- Uses CoordinateStore from coordinates module, database at `data/databases/coordinates.db`\n\n---\n\n## 2. bootstrap/pin.py \u2014 PiN CRUD Operations\n**Purpose:** PiN CLI for managing Primordial Information Nodes \u2014 knowledge anchors in the memory graph.\n\n**Operations:**\n- `--add` \u2014 Create nodes with types: decision, doc, image, url, file, fragment\n- `--search` / `--list` \u2014 Query and view nodes (by type or all)\n- `--link` \u2014 Create graph edges between nodes\n- `--bridge` \u2014 Cross-project landmark bridging\n\nEach node can have content, file-refs, image-refs, url-refs, tags, and permanent flag.\n\n---\n\n## 3. bootstrap/kyudo.py \u2014 Health Gate Logic\n**Purpose:** KYUDO Health Gate \u2014 Quorum Sensing & Reorganization for IRIS Memory System.\n\n**Checks:**\n- `check_database_exists()` \u2014 Verifies database file exists and is readable\n- `check_database_integrity()` \u2014 Runs PRAGMA integrity_check\n- `check_required_tables()` \u2014 Validates 13-table schema architecture\n\n**Logs:** Writes health check results to `data/kyudo.log` with timestamps. Used as pre-flight check before agent sessions begin."
+      },
+      "turn": 17
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "data/experiments/SUMMARY.md",
+        "description": "Created MCM system knowledge summary documenting session_start.py, pin.py, and kyudo.py"
+      },
+      "turn": 18
+    }
+  ]
+}

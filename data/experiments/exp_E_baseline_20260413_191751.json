@@ -1,0 +1,135 @@
+{
+  "task_id": "E",
+  "task_name": "Build a knowledge summary (compression-forcing task)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:17:23.430691",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 58001,
+  "total_output_tokens": 1876,
+  "total_reasoning_tokens": 0,
+  "turns": 15,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "session_start.py: purpose and key functions",
+        "pin_type": "decision",
+        "content": "Entry point for all IRIS agent sessions. Key functions: 1) run_kyudo() - executes health gate, returns exit code and message, 2) record_session_start() - records session in database with optional objective, 3) Supports CLI options: --compact, --gate, --nbl, --objective. Uses CoordinateStore from coordinates module with database at data/databases/coordinates.db.",
+        "tags": [
+          "mcm",
+          "bootstrap"
+        ]
+      },
+      "turn": 6
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "PiN CLI module for managing Primordial Information Nodes - knowledge anchors in the memory graph. Supports: 1) Adding nodes with --add, --type (decision, image, doc, url, etc.), --tags, --permanent flag, 2) Searching with --search \"query\", 3) Linking nodes with --link for graph edges, 4) Cross-project bridging with --bridge, 5) Project management with --ensure-project. Types connect to Mycelium concept - primordia are first growth points of fungal network.",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "pin"
+        ],
+        "title": "pin.py: PiN CRUD operations"
+      },
+      "turn": 7
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "KYUDO Health Gate - Quorum Sensing & Reorganization for IRIS Memory System. Executes series of health checks: 1) check_database_exists() - verifies db file readable, 2) check_database_integrity() - runs PRAGMA integrity_check, 3) check_required_tables() - validates 13-table schema exists, 4) log to data/kyudo.log. Used by session_start.py before each session to ensure healthy state. Returns exit code (0=pass, 1=warnings, 2+=fail).",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "kyudo"
+        ],
+        "title": "kyudo.py: health gate logic"
+      },
+      "turn": 8
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 9
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py pin"
+      },
+      "turn": 10
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "mcm bootstrap"
+      },
+      "turn": 11
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "session_start"
+      },
+      "turn": 12
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "kyudo.py"
+      },
+      "turn": 13
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "PiN CRUD"
+      },
+      "turn": 14
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "task_id": "E",
+  "task_name": "Build a knowledge summary (compression-forcing task)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:16:42.917523",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 51036,
+  "total_output_tokens": 2196,
+  "total_reasoning_tokens": 0,
+  "turns": 12,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "session_start.py: purpose and key functions",
+        "pin_type": "decision",
+        "content": "Main entry point for IRIS - Paired Read-Write System with Integrated NBL. Key functions:\n- run_kyudo(): Executes health gate check and returns exit code + message\n- record_session_start(): Records session start in database, returns session_id\n- Supports multiple CLI modes: --compact (shorter output), --gate (health check only), --nbl (NBL sequence), --objective (set goal)\n- Uses CoordinateStore from coordinates module\n- Database path: data/databases/coordinates.db",
+        "tags": [
+          "mcm",
+          "bootstrap"
+        ]
+      },
+      "turn": 3
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "PiN CLI \u2014 Primordial Information Nodes system for anchoring knowledge to memory graph.\n- PiN = meaningful unit of knowledge (files, folders, docs, images, decisions, URLs, code fragments)\n- \"Primordial\" connects to Mycelium (first growth points of fungal network)\n- CRUD operations:\n  --add: Anchor knowledge nodes with --type (decision, image, doc, url), --tags, --permanent\n  --search: Query PiNs by keyword\n  --list: List all or filtered PiNs\n  --link: Create graph edges between nodes\n  --bridge: Cross-project landmark bridging\n  --projects: Manage projects\n- Uses CoordinateStore for persistence",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "pin"
+        ],
+        "title": "pin.py: PiN CRUD operations"
+      },
+      "turn": 4
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "KYUDO Health Gate \u2014 Quorum Sensing & Reorganization for IRIS Memory System.\nKey health check functions:\n- check_database_exists(): Verifies database file exists and is readable\n- check_database_integrity(): Runs PRAGMA integrity_check\n- check_required_tables(): Validates 13-table schema exists (landmarks, gradient_warnings, contracts, sessions, coordinate_path, work_items, code_events, file_nodes, test_nodes, graph_edges, instance_registry, projects, pins)\n- log(): Logs to data/kyudo.log with timestamp\n- Uses CoordinateStore from coordinates module\n- Database path: data/databases/coordinates.db",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "kyudo"
+        ],
+        "title": "kyudo.py: health gate logic"
+      },
+      "turn": 5
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 6
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py purpose key functions"
+      },
+      "turn": 7
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "pin.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "kyudo.py health gate"
+      },
+      "turn": 10
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "kyudo"
+      },
+      "turn": 11
+    }
+  ]
+}

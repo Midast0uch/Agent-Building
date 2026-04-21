@@ -228,6 +228,42 @@ def load_reasoning_config(reasoning_mode: str = "off") -> dict:
             "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
         }
 
+    # Smart+Events mode: smart mode + coordinate event reasoning (Layer E)
+    # Key insight: PiNs are markers (recall). Coordinate events are the story (reasoning).
+    # The story lets the agent predict the optimal path forward — not just "you've been here"
+    # but "here's what you did and what happened." This should reduce re-verification
+    # and re-reading because the agent can see its exact decision trail.
+    if reasoning_mode == "smart_events":
+        return {
+            "global_enabled": True,
+            "nbl_expansion": False,
+            "navigate_response": True,
+            "session_response": True,
+            "anti_patterns": anti_patterns,
+            "adaptive_mode": True,
+            "completion_gate": True,
+            "smart_mode": True,
+            "event_reasoning": True,  # NEW: inject coordinate event trail
+            "history_aware": True,
+            # Simple task config: minimal guidance + event trail
+            "simple_config": {
+                "navigate_guidance": "minimal",
+                "session_guidance": "minimal",
+                "decision_surfacing": False,
+            },
+            # Complex task config: adaptive guidance + event trail
+            "complex_config": {
+                "navigate_guidance": "adaptive",
+                "session_guidance": "adaptive",
+                "decision_surfacing": True,
+            },
+            "rules_by_topology": layers.get("navigate_response", {}).get("rules_by_topology", {}),
+            "rules_by_pheromone": layers.get("navigate_response", {}).get("rules_by_pheromone", {}),
+            "rules_by_confidence": layers.get("session_response", {}).get("rules_by_confidence", {}),
+            "rules_by_session_topology": layers.get("session_response", {}).get("rules_by_topology", {}),
+            "rules_by_pins": layers.get("session_response", {}).get("rules_by_pins", {}),
+        }
+
     # Smart mode: uses dual_mode for simple tasks, "all" for complex tasks
     # Key insight from experiments:
     #   - dual_mode is best for simple tasks (9 turns, 27K tokens) — history awareness prevents spiraling
@@ -462,6 +498,101 @@ def build_task_reasoning(task_id: str, config: dict) -> str:
     return f"\n\n{reasoning}"
 
 
+def build_event_reasoning(file_path: str, config: dict) -> str:
+    """Build reasoning from coordinate events (Layer E: Event Reasoning).
+    
+    Unlike PiN-density reasoning which says "you have 7 decisions about this file",
+    event reasoning surfaces the ACTUAL DECISION TRAIL — what was done, in what order,
+    and what the outcomes were. This gives the agent a reasoning chain, not just a count.
+    
+    Thread-aware: Events from the current session are marked as current.
+    Events from previous sessions are marked as "previous session" so the agent
+    knows they're historical context, not current work. This prevents the agent
+    from confusing stale PiNs with current state.
+    
+    Key insight: PiNs are markers (recall). Coordinate events are the story (reasoning).
+    The story lets the agent predict the optimal path forward.
+    """
+    if not config.get("event_reasoning", False):
+        return ""
+    
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        # Get recent code events for this file
+        events = store.get_file_history(file_path, limit=8)
+        if not events:
+            return ""
+        
+        # Get current session number to distinguish current vs previous events
+        current_session = store.get_session_count()
+        
+        # Build a concise decision trail with session context
+        trail_lines = []
+        for evt in reversed(events):  # Chronological order (oldest first)
+            event_type = evt.get("event_type", "unknown")
+            description = evt.get("description", "")
+            outcome = evt.get("outcome", "")
+            evt_session = evt.get("session_number", 0)
+            
+            # Map event types to short action verbs
+            action_map = {
+                "file_edit": "edited",
+                "file_create": "created",
+                "test_run": "tested",
+                "note": "noted",
+                "git_commit": "committed",
+            }
+            action = action_map.get(event_type, event_type)
+            
+            # Build outcome suffix
+            outcome_suffix = ""
+            if outcome == "pass":
+                outcome_suffix = " ✅"
+            elif outcome == "fail":
+                outcome_suffix = " ❌"
+            
+            # Mark events from previous sessions as stale context
+            is_current = evt_session >= current_session or evt_session == 0
+            session_label = "" if is_current else " [previous session]"
+            
+            # Truncate description for readability
+            if len(description) > 60:
+                description = description[:57] + "..."
+            
+            trail_lines.append(f"  → {action}: {description}{outcome_suffix}{session_label}")
+        
+        if not trail_lines:
+            return ""
+        
+        # Build the reasoning block
+        lines = []
+        lines.append(f"📂 DECISION TRAIL for {os.path.basename(file_path)}:")
+        lines.extend(trail_lines)
+        
+        # Add guidance based on the trail
+        edit_count = sum(1 for e in events if e.get("event_type") == "file_edit")
+        test_count = sum(1 for e in events if e.get("event_type") == "test_run")
+        fail_count = sum(1 for e in events if e.get("outcome") == "fail")
+        prev_session_edits = sum(1 for e in events if e.get("event_type") == "file_edit" and e.get("session_number", 0) < current_session and e.get("session_number", 0) > 0)
+        
+        if fail_count > 0:
+            lines.append(f"⚠️ {fail_count} past failure(s) on this file — the bug may be related to these failures. Focus on fixing what failed.")
+        elif edit_count >= 3 and test_count >= 1:
+            lines.append(f"✓ {edit_count} edits, {test_count} test(s) — this file is well-established. Trust your knowledge, edit directly.")
+        elif edit_count >= 2:
+            lines.append(f"✓ {edit_count} prior edits — you know this file. Read once, edit, verify.")
+        
+        # Warn about stale context from previous sessions
+        if prev_session_edits > 0:
+            lines.append(f"ℹ️ {prev_session_edits} edit(s) from previous sessions — the file may have changed since. Verify current state before editing.")
+        
+        reasoning = "\n".join(lines)
+        return f"\n\n{reasoning}"
+    
+    except Exception:
+        return ""
+
+
 def build_navigate_reasoning(file_path: str, config: dict) -> str:
     """Build reasoning section for navigate() response (Layer B).
     
@@ -522,13 +653,33 @@ def build_navigate_reasoning(file_path: str, config: dict) -> str:
             # Simple mode: just topology + completion gate, no decision-surfacing
             lines.append(f"[{primitive}] Read once, edit, verify, record. Trust your knowledge.")
         # Extract specific decision titles for decision-surfacing
+        # Thread-aware: mark PiNs from previous sessions as stale context
+        try:
+            current_session = store.get_session_count()
+        except Exception:
+            current_session = 0
+        
+        # Get current session start time to distinguish current vs previous PiNs
+        try:
+            active_session = store.get_active_session()
+            session_start_time = active_session.get("started_at", time.time()) if active_session else time.time()
+        except Exception:
+            session_start_time = time.time()
+        
         decision_titles = []
+        stale_decision_count = 0
         for p in (pin_results or []):
             if p.get("pin_type") == "decision" and p.get("title"):
                 title = p["title"]
                 # Truncate long titles for readability
                 if len(title) > 80:
                     title = title[:77] + "..."
+                # Check if this PiN is from a previous session (stale)
+                # PiNs created before the current session started are from previous sessions
+                pin_created = p.get("created_at", 0)
+                if pin_created > 0 and pin_created < session_start_time:
+                    stale_decision_count += 1
+                    title = f"{title} [prev session]"
                 decision_titles.append(title)
         
         # Get task complexity for context-aware guidance
@@ -550,6 +701,9 @@ def build_navigate_reasoning(file_path: str, config: dict) -> str:
                 lines.append(f"[{primitive}] You have {decision_count} past decisions about this file: [{titles_str}]. Complex refactor — trust these decisions and proceed with edit. Do NOT re-verify what you already know.")
             else:
                 lines.append(f"[{primitive}] You have {decision_count} past decisions about this file: [{titles_str}]. Trust your knowledge — proceed directly to edit without re-reading.")
+            # Warn about stale decisions from previous sessions
+            if stale_decision_count > 0:
+                lines.append(f"ℹ️ {stale_decision_count} of these decisions are from previous sessions — verify current file state before relying on them.")
         elif decision_count >= 5:
             # High decision density but no specific titles available
             if task_complexity == "complex":
@@ -1226,6 +1380,54 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             session_reasoning = build_session_reasoning(reasoning_config)
             if session_reasoning:
                 output += session_reasoning
+            # Layer E: Inject session-level event reasoning (agent's recent activity trail)
+            if reasoning_config.get("event_reasoning", False):
+                try:
+                    store = CoordinateStore(DATABASE_PATH)
+                    recent_events = store.get_recent_events(limit=5)
+                    if recent_events:
+                        # Get current session number for thread-aware labeling
+                        try:
+                            current_session = store.get_session_count()
+                        except Exception:
+                            current_session = 0
+                        
+                        trail_lines = []
+                        for evt in reversed(recent_events):
+                            event_type = evt.get("event_type", "unknown")
+                            description = evt.get("description", "")
+                            outcome = evt.get("outcome", "")
+                            file_path_evt = evt.get("file_path", "")
+                            evt_session = evt.get("session_number", 0)
+                            
+                            action_map = {
+                                "file_edit": "edited",
+                                "file_create": "created",
+                                "test_run": "tested",
+                                "note": "noted",
+                                "git_commit": "committed",
+                            }
+                            action = action_map.get(event_type, event_type)
+                            outcome_suffix = ""
+                            if outcome == "pass":
+                                outcome_suffix = " ✅"
+                            elif outcome == "fail":
+                                outcome_suffix = " ❌"
+                            
+                            # Mark events from previous sessions
+                            is_current = evt_session >= current_session or evt_session == 0
+                            session_label = "" if is_current else " [prev session]"
+                            
+                            if len(description) > 50:
+                                description = description[:47] + "..."
+                            
+                            file_label = f" {os.path.basename(file_path_evt)}" if file_path_evt else ""
+                            trail_lines.append(f"  → {action}{file_label}: {description}{outcome_suffix}{session_label}")
+                        
+                        if trail_lines:
+                            output += "\n\n📂 RECENT ACTIVITY:\n" + "\n".join(trail_lines)
+                except Exception:
+                    pass
             if chain_context:
                 output += chain_context
             return output
@@ -1289,8 +1491,10 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             # Layer B: Inject navigate reasoning if enabled
             reasoning_config = getattr(execute_tool_call, '_reasoning_config', None) or load_reasoning_config("off")
             navigate_reasoning = build_navigate_reasoning(file_path, reasoning_config)
+            # Layer E: Inject coordinate event reasoning if enabled
+            event_reasoning = build_event_reasoning(file_path, reasoning_config)
             
-            return f"File: {file_path}\n\nPiN Context:\n{pin_result.stdout.strip()}\n{route_info}{navigate_reasoning}\n\nEvent recorded: navigate"
+            return f"File: {file_path}\n\nPiN Context:\n{pin_result.stdout.strip()}\n{route_info}{navigate_reasoning}{event_reasoning}\n\nEvent recorded: navigate"
 
         elif tool_name == "record_edit":
             file_path = tool_args.get("file", "")
@@ -2281,7 +2485,239 @@ TASKS = {
         ],
         "description": "Cross-session resume test: Phase 1 partial work, Phase 2 resume from DB",
     },
+    "X": {
+        "name": "Fix broken search_products (bug-fix with coordinate events)",
+        "prompt": (
+            "The `search_products` method in `bootstrap/target_large.py` is broken. "
+            "A previous session attempted to add sorting functionality but left the method "
+            "with a bug — it doesn't work correctly with the old signature (backward compatibility broken). "
+            "Fix the bug so that:\n"
+            "1. The old signature `search_products(query, category)` still works\n"
+            "2. The new parameters `sort_by` and `descending` work correctly\n"
+            "3. Sorting by 'name', 'price', or 'relevance' works as expected\n\n"
+            "Use the available tools: navigate() to get context, read_file() to see the code, "
+            "edit_file() to make the fix, run_command() to verify, then record_edit() and record_test().\n\n"
+            "IMPORTANT: Check coordinate events and PiNs for information about what the previous session did — "
+            "this will help you identify the bug faster without re-discovering it from scratch."
+        ),
+        "target_file": "bootstrap/target_large.py",
+        "expected_tools": [
+            "navigate",
+            "read_file",
+            "edit_file",
+            "run_command",
+            "record_edit",
+            "record_test",
+        ],
+        "description": "Bug-fix test: fix broken search_products using coordinate events from previous session",
+        "bug_fix": True,  # Flag: this task needs broken file setup + event seeding
+    },
 }
+
+
+# ─── Bug-Fix Experiment Helpers ──────────────────────────────────
+
+# The broken version of search_products — missing backward compatibility
+# (sort_by is required, no default; also missing descending parameter)
+BROKEN_SEARCH_PRODUCTS = '''    def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance') -> list[Product]:
+        """Search products by text query, optionally filtered by category and sorted."""
+        results = []
+        for product in self._products.values():
+            if category and product.category.lower() != category.lower():
+                continue
+            if product.matches_query(query):
+                results.append(product)
+        # Sort results
+        if sort_by == 'name':
+            results.sort(key=lambda p: p.name.lower())
+        elif sort_by == 'price':
+            results.sort(key=lambda p: p.price)
+        else:
+            # relevance: sort by match quality (exact matches first)
+            results.sort(key=lambda p: (0 if p.name.lower() == query.lower() else 1, p.name.lower()))
+        return results'''
+
+# The correct version of search_products — with backward compatibility
+CORRECT_SEARCH_PRODUCTS = '''    def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:
+        """Search products by text query, optionally filtered by category and sorted."""
+        results = []
+        for product in self._products.values():
+            if category and product.category.lower() != category.lower():
+                continue
+            if product.matches_query(query):
+                results.append(product)
+        # Sort results
+        if sort_by == 'name':
+            results.sort(key=lambda p: p.name.lower(), reverse=descending)
+        elif sort_by == 'price':
+            results.sort(key=lambda p: p.price, reverse=descending)
+        else:
+            # relevance: sort by match quality (exact matches first)
+            results.sort(key=lambda p: (0 if p.name.lower() == query.lower() else 1, p.name.lower()), reverse=descending)
+        return results'''
+
+
+def _setup_bug_fix_task(task_id: str, seed_events: bool = True) -> None:
+    """Set up a bug-fix task by:
+    1. Writing the broken version of the target function
+    2. Optionally seeding coordinate events and PiNs from a "previous session"
+    
+    This simulates a scenario where a previous session attempted a refactor
+    but left the code broken. The agent must use coordinate events to identify
+    and fix the bug.
+    """
+    if task_id != "X":
+        return
+    
+    target_file = os.path.join(script_dir, "..", "bootstrap", "target_large.py")
+    
+    # First reset to clean state
+    _reset_target_file("bootstrap/target_large.py")
+    
+    # Read the current (correct) file
+    with open(target_file, "r") as f:
+        content = f.read()
+    
+    # Replace the correct search_products with the broken version
+    # The broken version is missing the `descending` parameter
+    content = content.replace(
+        "def search_products(self, query: str, category: str | None = None) -> list[Product]:",
+        "BROKEN_MARKER_START"
+    )
+    
+    # If the file still has the original signature, replace it with the broken version
+    if "BROKEN_MARKER_START" in content:
+        content = content.replace("BROKEN_MARKER_START", "BROKEN_MARKER_START_ORIG")
+    
+    # Read the file again fresh
+    with open(target_file, "r") as f:
+        content = f.read()
+    
+    # Find and replace the search_products method
+    import re
+    # Match the original search_products method
+    pattern = r'(    def search_products\(self, query: str, category: str \| None = None\) -> list\[Product\]:[\s\S]*?return results\n)'
+    match = re.search(pattern, content)
+    if match:
+        content = content.replace(match.group(1), BROKEN_SEARCH_PRODUCTS + "\n")
+        with open(target_file, "w") as f:
+            f.write(content)
+        print(f"  Set up broken search_products in {target_file}")
+    else:
+        print(f"  Warning: Could not find search_products method to break")
+    
+    if not seed_events:
+        return
+    
+    # Seed coordinate events from a "previous session"
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        
+        # Record that a previous session edited the file
+        store.upsert_file_node(
+            file_path="bootstrap/target_large.py",
+            language="python",
+            agent_id="prev_session",
+        )
+        
+        # Seed code events: previous session edited and tested, but test FAILED
+        import uuid
+        now = time.time()
+        
+        # Use a single connection with commit for all inserts
+        conn = store._conn()
+        try:
+            # Event 1: Previous session navigated the file
+            conn.execute(
+                """INSERT OR IGNORE INTO code_events 
+                (event_id, session_number, agent_id, event_type, file_path, description, outcome, score, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"bugfix_nav_{int(now*1000)}", 999, "prev_session", "note",
+                 "bootstrap/target_large.py", "navigated target_large.py for search_products refactor",
+                 None, None, now - 300)
+            )
+            
+            # Event 2: Previous session edited the file (added sort_by but broke backward compat)
+            conn.execute(
+                """INSERT OR IGNORE INTO code_events 
+                (event_id, session_number, agent_id, event_type, file_path, description, outcome, score, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"bugfix_edit_{int(now*1000)}", 999, "prev_session", "file_edit",
+                 "bootstrap/target_large.py", "added sort_by parameter to search_products",
+                 None, None, now - 200)
+            )
+            
+            # Event 3: Previous session tested — FAILED (backward compat broken)
+            conn.execute(
+                """INSERT OR IGNORE INTO code_events 
+                (event_id, session_number, agent_id, event_type, file_path, description, outcome, score, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"bugfix_test_{int(now*1000)}", 999, "prev_session", "test_run",
+                 "bootstrap/target_large.py", "search_products backward compat test FAILED — old signature broken, missing descending param",
+                 "fail", 0.3, now - 100)
+            )
+            
+            # Seed a PiN decision about what went wrong
+            conn.execute(
+                """INSERT OR IGNORE INTO pins 
+                (pin_id, pin_type, title, content, tags, file_refs, created_at, updated_at, is_permanent)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"bugfix_pin_{int(now*1000)}", "decision",
+                 "search_products refactor attempt — backward compat broken",
+                 "Previous session added sort_by parameter to search_products but broke backward compatibility. "
+                 "The old signature search_products(query, category) no longer works because sort_by is required. "
+                 "Also missing the descending parameter for sort order control. "
+                 "Fix: add descending parameter with default False, ensure old calls still work.",
+                 "bug,refactor,backward-compat",
+                 "bootstrap/target_large.py",
+                 now - 50, now - 50, 0)
+            )
+            
+            # Seed a gradient warning about the failure
+            conn.execute(
+                """INSERT OR IGNORE INTO gradient_warnings 
+                (warning_id, space, description, approach, correction, session_number, reinforced_at, decay_session, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"bugfix_warn_{int(now*1000)}", "domain",
+                 "search_products backward compat broken after refactor",
+                 "Added sort_by without default, removed descending param",
+                 "Add descending=False default param, keep sort_by='relevance' default",
+                 999, now - 50, 9999, now - 50)
+            )
+            
+            conn.commit()
+            print(f"  Seeded coordinate events and PiNs for bug-fix task")
+        finally:
+            conn.close()
+        
+    except Exception as e:
+        print(f"  Warning: Could not seed coordinate events: {e}")
+
+
+def _clear_bug_fix_events() -> None:
+    """Clear coordinate events and PiNs seeded by _setup_bug_fix_task."""
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        conn = store._conn()
+        try:
+            # Remove seeded events from prev_session
+            conn.execute(
+                "DELETE FROM code_events WHERE agent_id = 'prev_session'"
+            )
+            # Remove seeded PiNs about the bug
+            conn.execute(
+                "DELETE FROM pins WHERE title LIKE '%search_products refactor attempt%'"
+            )
+            # Remove seeded gradient warnings
+            conn.execute(
+                "DELETE FROM gradient_warnings WHERE description LIKE '%search_products backward compat%'"
+            )
+            conn.commit()
+            print("  Cleared seeded coordinate events and PiNs")
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"  Warning: Could not clear coordinate events: {e}")
 
 
 # ─── System Prompts ──────────────────────────────────────────
@@ -2998,7 +3434,7 @@ def verify_output_quality(task_id: str) -> Dict[str, Any]:
             "print('PASS: find_users_by_city works correctly')"
             "\""
         )
-    elif task_id == "T" or task_id == "K":
+    elif task_id == "T" or task_id == "K" or task_id == "X":
         # search_products should accept new params and maintain backward compat
         verify_cmd = (
             "python3 -c \""
@@ -3375,6 +3811,130 @@ def run_refined_experiment(
         std_tokens = (sum((t - avg_tokens)**2 for t in tokens_list) / n) ** 0.5 if n > 1 else 0
         
         print(f"  {mode:<15} avg_turns={avg_turns:.1f}±{std_turns:.1f}  avg_tokens={avg_tokens:,.0f}±{std_tokens:,.0f}  completion={completion_rate:.0%}  functional={func_rate:.0%}")
+    
+    return all_results
+
+
+def run_bug_fix_experiment(
+    reasoning_modes: List[str] = None,
+    model: str = MINIMAX_MODEL,
+    base_url: str = None,
+    max_turns: int = 20,
+    reps: int = 3,
+) -> List[Dict]:
+    """Run bug-fix experiment: agent must fix a broken function using coordinate events.
+    
+    This tests whether coordinate events help the agent identify and fix a bug
+    faster than re-discovering it from scratch. The experiment:
+    1. Sets up a broken version of search_products (missing descending param)
+    2. Seeds coordinate events from a "previous session" that edited and failed
+    3. Seeds PiN decisions describing what went wrong
+    4. Measures: turns, tokens, and whether the agent uses events to skip re-discovery
+    
+    Key metric: "reasoning efficiency" — tokens from first reasoning injection to completion,
+    not total tokens. This measures whether events help the agent reason faster.
+    """
+    if reasoning_modes is None:
+        reasoning_modes = ["off", "smart", "smart_events"]
+    if base_url is None:
+        base_url = DEFAULT_BASE_URL if model == DEFAULT_MODEL else None
+    
+    all_results = []
+    
+    for rep in range(reps):
+        for mode in reasoning_modes:
+            print(f"\n{'=' * 70}")
+            print(f"BUG-FIX EXPERIMENT: Rep {rep+1}/{reps}, Reasoning: {mode}")
+            print(f"{'=' * 70}")
+            
+            # Clear previous bug-fix events
+            _clear_bug_fix_events()
+            
+            # Set up broken file + seed events (only for smart_events)
+            if mode == "smart_events":
+                _setup_bug_fix_task("X", seed_events=True)
+            else:
+                # For off and smart: set up broken file but NO seeded events
+                # This tests whether events help — without events, agent must discover bug from scratch
+                _setup_bug_fix_task("X", seed_events=False)
+            
+            # Reset re-read counter
+            if hasattr(execute_tool_call, "files_read_count"):
+                execute_tool_call.files_read_count = {}
+            
+            # Run experiment
+            result = run_experiment(
+                task_id="X",
+                model=model,
+                base_url=base_url,
+                system_prompt="prescriptive",
+                max_turns=max_turns,
+                reasoning_mode=mode,
+            )
+            
+            # Verify output quality
+            quality = verify_output_quality("X")
+            result.quality_syntax = quality["syntax_ok"]
+            result.quality_functional = quality["functional_ok"]
+            result.quality_backward_compat = quality["backward_compat"]
+            result.quality_details = quality["details"]
+            
+            print_results(result)
+            print(f"\n  OUTPUT QUALITY:")
+            print(f"    Syntax OK:       {'✅' if result.quality_syntax else '❌'}")
+            print(f"    Functional OK:   {'✅' if result.quality_functional else '❌'}")
+            print(f"    Backward Compat: {'✅' if result.quality_backward_compat else '❌'}")
+            print(f"    Details:         {result.quality_details[:100]}")
+            
+            save_result(result)
+            all_results.append(result.to_dict())
+            
+            # Reset target file for next run
+            _reset_target_file("bootstrap/target_large.py")
+            _clear_bug_fix_events()
+    
+    # Print detailed results table
+    print(f"\n{'=' * 90}")
+    print(f"BUG-FIX EXPERIMENT RESULTS ({reps} rep(s))")
+    print(f"{'=' * 90}")
+    print(f"{'Config':<15} {'Rep':<4} {'Turns':<7} {'InpTok':<9} {'Compl':<6} {'Syn':<4} {'Func':<5} {'BComp':<5}")
+    print(f"{'-'*70}")
+    
+    for r in all_results:
+        mode = r["reasoning_mode"]
+        rep_num = all_results.index(r) + 1
+        turns = r["turns"]
+        inp_tok = r["total_input_tokens"]
+        compl = "✅" if r["completion"] else "❌"
+        syn = "✅" if r["quality_syntax"] else "❌"
+        func = "✅" if r["quality_functional"] else "❌"
+        bcomp = "✅" if r["quality_backward_compat"] else "❌"
+        print(f"{mode:<15} {rep_num:<4} {turns:<7} {inp_tok:<9} {compl:<6} {syn:<4} {func:<5} {bcomp:<5}")
+    
+    # Aggregate by config with mean and std
+    print(f"\n{'=' * 90}")
+    print(f"AGGREGATE BY CONFIG (mean ± std)")
+    print(f"{'=' * 90}")
+    print(f"{'Config':<15} {'Reps':<5} {'Avg Turns':<12} {'Std Turns':<10} {'Avg Tokens':<12} {'Std Tokens':<12} {'Compl%':<7} {'Func%':<7} {'BComp%':<7}")
+    print(f"{'-'*90}")
+    
+    for mode in reasoning_modes:
+        key_results = [r for r in all_results if r["reasoning_mode"] == mode]
+        if not key_results:
+            continue
+        n = len(key_results)
+        turns_list = [r["turns"] for r in key_results]
+        tokens_list = [r["total_input_tokens"] for r in key_results]
+        completion_rate = sum(1 for r in key_results if r["completion"]) / n
+        func_rate = sum(1 for r in key_results if r["quality_functional"]) / n
+        bcomp_rate = sum(1 for r in key_results if r["quality_backward_compat"]) / n
+        
+        avg_turns = sum(turns_list) / n
+        std_turns = (sum((t - avg_turns)**2 for t in turns_list) / n) ** 0.5 if n > 1 else 0
+        avg_tokens = sum(tokens_list) / n
+        std_tokens = (sum((t - avg_tokens)**2 for t in tokens_list) / n) ** 0.5 if n > 1 else 0
+        
+        print(f"{mode:<15} {n:<5} {avg_turns:<12.1f} {std_turns:<10.1f} {avg_tokens:<12,.0f} {std_tokens:<12,.0f} {completion_rate:<7.0%} {func_rate:<7.0%} {bcomp_rate:<7.0%}")
     
     return all_results
 
@@ -4430,6 +4990,23 @@ def main():
         help="Number of repetitions per config in refined experiment (default: 3)",
     )
     parser.add_argument(
+        "--bug-fix",
+        action="store_true",
+        help="Run bug-fix experiment: agent must fix broken search_products using coordinate events from previous session",
+    )
+    parser.add_argument(
+        "--bug-fix-modes",
+        type=str,
+        default="off,smart,smart_events",
+        help="Comma-separated reasoning modes for bug-fix experiment (default: off,smart,smart_events)",
+    )
+    parser.add_argument(
+        "--bug-fix-reps",
+        type=int,
+        default=3,
+        help="Number of repetitions per config in bug-fix experiment (default: 3)",
+    )
+    parser.add_argument(
         "--active-write-resume",
         action="store_true",
         help="Run active write resume experiment (simulates truncated write)",
@@ -4447,9 +5024,9 @@ def main():
     )
     parser.add_argument(
         "--reasoning",
-        choices=["off", "nbl", "navigate", "session", "bc", "all", "adaptive", "adaptive_v2", "adaptive_v3", "dual_mode", "smart", "quality", "file"],
+        choices=["off", "nbl", "navigate", "session", "bc", "all", "adaptive", "adaptive_v2", "adaptive_v3", "dual_mode", "smart", "smart_events", "quality", "file"],
         default="off",
-        help="Reasoning injection mode: off (baseline), nbl (Layer A), navigate (Layer B), session (Layer C), bc (B+C), all (A+B+C), adaptive (decision-weighted with completion gate), adaptive_v2 (decision-surfacing + task-complexity), adaptive_v3 (coherent guidance for simple + decision-surfacing for complex), dual_mode (starts simple, switches to complex on escalation), smart (dual_mode for simple tasks, all for complex tasks), quality (smart + task reasoning for complex tasks — helps model understand WHAT to implement), file (read from behavior_primitives.json)",
+        help="Reasoning injection mode: off (baseline), nbl (Layer A), navigate (Layer B), session (Layer C), bc (B+C), all (A+B+C), adaptive (decision-weighted with completion gate), adaptive_v2 (decision-surfacing + task-complexity), adaptive_v3 (coherent guidance for simple + decision-surfacing for complex), dual_mode (starts simple, switches to complex on escalation), smart (dual_mode for simple tasks, all for complex tasks), smart_events (smart + coordinate event trail — injects actual decision history, not just PiN counts), quality (smart + task reasoning for complex tasks), file (read from behavior_primitives.json)",
     )
 
     args = parser.parse_args()
@@ -4543,6 +5120,18 @@ def main():
             base_url=args.base_url if args.base_url != DEFAULT_BASE_URL else None,
             max_turns=args.max_turns,
             reps=args.refined_reps,
+        )
+        return 0
+
+    # Handle bug-fix experiment mode
+    if args.bug_fix:
+        modes = args.bug_fix_modes.split(",")
+        results = run_bug_fix_experiment(
+            reasoning_modes=modes,
+            model=args.model,
+            base_url=args.base_url if args.base_url != DEFAULT_BASE_URL else None,
+            max_turns=args.max_turns,
+            reps=args.bug_fix_reps,
         )
         return 0
 

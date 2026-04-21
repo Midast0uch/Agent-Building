@@ -280,6 +280,7 @@ CREATE TABLE IF NOT EXISTS pins (
     title        TEXT NOT NULL,
     pin_type     TEXT DEFAULT 'note',  -- 'note'|'file'|'folder'|'image'|'doc'|'url'|'decision'|'fragment'
     content      TEXT,                 -- markdown body, description, or raw text
+    content_format TEXT DEFAULT 'brief', -- 'brief' (one-liner) or 'rich' (structured markdown)
     tags         TEXT DEFAULT '[]',    -- JSON array
     file_refs    TEXT DEFAULT '[]',    -- JSON array of file/folder paths
     image_refs   TEXT DEFAULT '[]',    -- JSON array of image paths/URLs
@@ -329,6 +330,24 @@ CREATE INDEX IF NOT EXISTS idx_pin_links_target     ON pin_links(target_type, ta
 CREATE INDEX IF NOT EXISTS idx_bridges_local        ON landmark_bridges(local_landmark_id);
 CREATE INDEX IF NOT EXISTS idx_bridges_remote_inst  ON landmark_bridges(remote_instance_id);
 
+-- ── Folders ──────────────────────────────────────────────────────────────
+-- Organic folder tree. Auto-populated when file_nodes are created.
+-- Provides directory structure for pin search and project navigation.
+CREATE TABLE IF NOT EXISTS folders (
+    folder_id    TEXT PRIMARY KEY,
+    path         TEXT UNIQUE NOT NULL,
+    parent_id    TEXT,
+    depth        INTEGER DEFAULT 0,
+    file_count   INTEGER DEFAULT 0,
+    pin_count    INTEGER DEFAULT 0,
+    confidence   REAL DEFAULT 0.0,
+    last_active  REAL NOT NULL,
+    created_at   REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id);
+CREATE INDEX IF NOT EXISTS idx_folders_path ON folders(path);
+
 -- ── Checkpoints ──────────────────────────────────────────────────────────
 -- mcm_compress v2: one checkpoint per session, overwrites previous.
 -- No PiN spam — checkpoints are separate from the knowledge graph.
@@ -367,6 +386,12 @@ def _test_id(test_file: str, test_name: Optional[str] = None) -> str:
     key = test_file + (test_name or "")
     digest = hashlib.sha256(key.encode()).hexdigest()[:16]
     return f"tn_{digest}"
+
+
+def _folder_id(path: str) -> str:
+    """Deterministic folder ID from path."""
+    digest = hashlib.sha256(path.encode()).hexdigest()[:16]
+    return f"fd_{digest}"
 
 
 def _edge_id(source_id: str, target_id: str) -> str:
@@ -424,6 +449,8 @@ class CoordinateStore:
                 # PiN liveness validation — track whether file_refs still exist
                 "ALTER TABLE pins ADD COLUMN ref_status TEXT DEFAULT 'alive'",
                 "ALTER TABLE pins ADD COLUMN last_validated REAL",
+                # PiN content format — brief (one-liner) vs rich (structured markdown)
+                "ALTER TABLE pins ADD COLUMN content_format TEXT DEFAULT 'brief'",
             ]
             for stmt in migrations:
                 try:
@@ -530,6 +557,7 @@ class CoordinateStore:
         title: str,
         pin_type: str = "note",
         content: str = "",
+        content_format: str = "brief",
         tags: list = None,
         file_refs: list = None,
         image_refs: list = None,
@@ -542,6 +570,7 @@ class CoordinateStore:
         Automatically stamps origin_id from the local instance registry.
 
         pin_type: 'note'|'file'|'folder'|'image'|'doc'|'url'|'decision'|'fragment'
+        content_format: 'brief' (one-liner, default) or 'rich' (structured markdown with sections)
         """
         pin_id = f"pin_{uuid.uuid4().hex[:12]}"
         origin_id = self.get_instance_id()
@@ -549,14 +578,15 @@ class CoordinateStore:
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO pins "
-                "(pin_id, title, pin_type, content, tags, file_refs, image_refs, url_refs, "
+                "(pin_id, title, pin_type, content, content_format, tags, file_refs, image_refs, url_refs, "
                 " project_id, origin_id, created_at, updated_at, is_permanent) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     pin_id,
                     title,
                     pin_type,
                     content,
+                    content_format,
                     json.dumps(tags or []),
                     json.dumps(file_refs or []),
                     json.dumps(image_refs or []),
@@ -617,18 +647,99 @@ class CoordinateStore:
         return result
 
     def search_pins(self, query: str, limit: int = 20, validate: bool = True) -> list:
-        """Full-text search across PiN titles, content, tags, and file_refs.
+        """Coordinate-aware PiN search: stages 1-3 gather context that enhances stage 4.
+
+        Progression:
+          1. Gather recent activity files from code_events
+          2. Gather file/topic context from memory chain insights
+          3. Gather file_nodes matching the query
+          4. Enhanced broad search using ALL gathered context as extra LIKE terms
+
+        The agent's NBL trail (recent events, chain, file nodes) naturally enriches
+        the search — if you've been working on bootstrap.ts, searching "fix" will
+        also find PiNs referencing bootstrap.ts because stage 1-3 added it as context.
 
         When validate=True (default), auto-validates file_refs for existence.
         """
-        q = f"%{query}%"
+        # Escape SQL LIKE special chars in query
+        safe_query = query.replace("%", "\\%").replace("_", "\\_")
+
+        # ── Stages 1-3: Gather coordinate context ──
+        context_files = set()   # File paths from coordinate data
+        context_topics = set()  # Topic keywords from chain insights
+
+        # Stage 1: Recent activity — files from recent code_events
+        try:
+            events = self.get_recent_events(limit=20)
+            for ev in events:
+                fp = ev.get("file_path")
+                if fp:
+                    context_files.add(fp)
+        except Exception:
+            pass
+
+        # Stage 2: Memory chain — extract files and topics from chain insights
+        try:
+            threads = self.get_recent_threads(limit=3)
+            for thread_id in threads:
+                entries = self.chain_walk(thread_id, limit=10)
+                for entry in entries:
+                    insight = entry.get("insight", "")
+                    if not insight:
+                        continue
+                    # Extract file paths from insights like "edit_completed:/path/to/file"
+                    for part in insight.replace(":", " ").split():
+                        if "/" in part and "." in part:
+                            context_files.add(part.strip())
+                        elif len(part.strip()) > 3:
+                            context_topics.add(part.strip().lower())
+        except Exception:
+            pass
+
+        # Stage 3: File-ref correlation — file_nodes matching the query
+        try:
+            with self._conn() as conn:
+                q = f"%{safe_query}%"
+                matching_files = conn.execute(
+                    "SELECT file_path FROM file_nodes WHERE file_path LIKE ? ORDER BY edit_count DESC LIMIT 10",
+                    (q,),
+                ).fetchall()
+                for row in matching_files:
+                    context_files.add(row["file_path"])
+        except Exception:
+            pass
+
+        # ── Stage 4: Enhanced broad search using gathered context ──
+        # Build LIKE terms from: original query + context files + context topics
+        # This is a single query, not N+1 — all context enriches one search.
+        search_terms = [safe_query]
+        for fp in list(context_files)[:5]:  # Top 5 recent files
+            # Use just the filename (not full path) as a search term
+            basename = fp.rsplit("/", 1)[-1] if "/" in fp else fp
+            if basename and len(basename) > 2:
+                search_terms.append(basename.replace("%", "\\%").replace("_", "\\_"))
+        for topic in list(context_topics)[:5]:  # Top 5 chain topics
+            if topic and len(topic) > 2:
+                search_terms.append(topic.replace("%", "\\%").replace("_", "\\_"))
+
+        # Build WHERE clause: match query OR any context term
+        # Each term is checked against title, content, tags, file_refs
+        conditions = []
+        params = []
+        for term in search_terms:
+            like = f"%{term}%"
+            conditions.append("(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR file_refs LIKE ? ESCAPE '\\')")
+            params.extend([like, like, like, like])
+
+        where_clause = " OR ".join(conditions)
+        params.append(limit)  # For the LIMIT clause
+
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM pins "
-                "WHERE title LIKE ? OR content LIKE ? OR tags LIKE ? OR file_refs LIKE ? "
-                "ORDER BY updated_at DESC LIMIT ?",
-                (q, q, q, q, limit),
+                f"SELECT * FROM pins WHERE {where_clause} ORDER BY updated_at DESC LIMIT ?",
+                params,
             ).fetchall()
+
             result = []
             for r in rows:
                 d = dict(r)
@@ -637,13 +748,59 @@ class CoordinateStore:
                         d[field] = json.loads(d[field] or "[]")
                     except Exception:
                         d[field] = []
+                # Score: direct query match = highest, context match = lower
+                d["_search_score"] = self._score_pin(d, safe_query, context_files)
                 result.append(d)
+
+        # Sort by score descending
+        result.sort(key=lambda p: p.get("_search_score", 0), reverse=True)
+        result = result[:limit]
+
+        # Remove internal scoring field before returning
+        for p in result:
+            p.pop("_search_score", None)
 
         # Auto-validate file_refs liveness if requested
         if validate:
             self._validate_pin_refs_batch(result)
 
         return result
+
+    def _score_pin(self, pin: dict, query: str, context_files: set) -> float:
+        """Score a PiN result: direct query match is highest, context match is lower.
+
+        Scoring:
+          +50  title contains query
+          +30  content contains query
+          +20  tags contain query
+          +15  file_refs contain query
+          +10  file_refs overlap with context_files (recent activity)
+          +5   title/content contains a context topic
+        """
+        score = 0.0
+        q = query.lower()
+        title = (pin.get("title") or "").lower()
+        content = (pin.get("content") or "").lower()
+        tags = [t.lower() for t in pin.get("tags", [])]
+        file_refs = pin.get("file_refs", [])
+
+        # Direct query match (highest priority)
+        if q in title:
+            score += 50
+        if q in content:
+            score += 30
+        if any(q in t for t in tags):
+            score += 20
+        if any(q in fr.lower() for fr in file_refs):
+            score += 15
+
+        # Context file overlap (coordinate relevance)
+        for ref in file_refs:
+            if ref in context_files:
+                score += 10
+                break  # Only score once for file overlap
+
+        return score
 
     def _validate_pin_refs_batch(self, pins: list) -> None:
         """Validate file_refs for a batch of PiNs and update ref_status.
@@ -736,6 +893,7 @@ class CoordinateStore:
         self,
         pin_id: str,
         content: str = None,
+        content_format: str = None,
         tags: list = None,
         file_refs: list = None,
         image_refs: list = None,
@@ -748,6 +906,9 @@ class CoordinateStore:
             if content is not None:
                 sets.append("content = ?")
                 params.append(content)
+            if content_format is not None:
+                sets.append("content_format = ?")
+                params.append(content_format)
             if tags is not None:
                 sets.append("tags = ?")
                 params.append(json.dumps(tags))
@@ -769,6 +930,9 @@ class CoordinateStore:
             params.append(time.time())
             params.append(pin_id)
             conn.execute(f"UPDATE pins SET {', '.join(sets)} WHERE pin_id = ?", params)
+            # Refresh folder pin counts if file references changed
+            if file_refs is not None:
+                self.update_folder_pin_counts()
 
     def delete_pin(self, pin_id: str) -> bool:
         """Delete a PiN and all its links. Returns True if deleted."""
@@ -869,6 +1033,170 @@ class CoordinateStore:
                     (remote_landmark_name,),
                 ).fetchone()
             return dict(row) if row else None
+
+    # ── Folder Tree ──────────────────────────────────────────────────────
+    # Organic folder structure. Auto-populated when file_nodes are created.
+
+    def _ensure_folders_for_path(self, file_path: str, conn):
+        """Lazily create folder entries for a file path.
+
+        Option A: Project-root boundary — only creates folders within
+        registered project paths. Strips absolute prefix so the tree
+        is relative and portable.
+        """
+        normalized = file_path.replace("\\", "/")
+
+        # ── Find matching project root ────────────────────────────────────
+        project_rows = conn.execute(
+            "SELECT path FROM project_registry WHERE path IS NOT NULL AND path != ''"
+        ).fetchall()
+        project_roots = [r["path"].replace("\\", "/") for r in project_rows]
+
+        matched_root = None
+        for root in project_roots:
+            if normalized.startswith(root + "/") or normalized == root:
+                matched_root = root
+                break
+
+        if matched_root:
+            # Strip project root → relative path
+            rel_path = normalized[len(matched_root) + 1:] if normalized.startswith(matched_root + "/") else ""
+        elif not normalized.startswith("/") and not (len(normalized) > 1 and normalized[1] == ":"):
+            # Relative path with no project match — allow as-is (already in project context)
+            rel_path = normalized
+        else:
+            # Absolute path outside all projects — skip (prevents system path pollution)
+            return False
+
+        if not rel_path:
+            return False
+
+        # ── Create folder entries for relative path only ──────────────────
+        parts = rel_path.split("/")
+        current_path = ""
+        parent_id = None
+        for i, part in enumerate(parts[:-1]):  # Exclude filename
+            if not part:
+                continue
+            current_path = (current_path + "/" + part) if current_path else part
+            folder_id = _folder_id(current_path)
+            exists = conn.execute(
+                "SELECT folder_id FROM folders WHERE path = ?", (current_path,)
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    "INSERT INTO folders (folder_id, path, parent_id, depth, last_active, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (folder_id, current_path, parent_id, i, time.time(), time.time()),
+                )
+            parent_id = folder_id
+
+        return True
+
+    def get_folder_tree(self, root_path: str = "", depth: int = 3) -> List[Dict]:
+        """Get recursive folder tree starting from root_path."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT folder_id, path, parent_id, depth, file_count, pin_count, confidence, last_active "
+                "FROM folders WHERE path LIKE ? ORDER BY depth, path",
+                (f"{root_path}%",),
+            ).fetchall()
+
+        nodes = {r["path"]: dict(r) for r in rows}
+        for n in nodes.values():
+            n["children"] = []
+
+        roots = []
+        for n in nodes.values():
+            parent_path = n.get("parent_id")
+            if parent_path and parent_path in nodes:
+                nodes[parent_path]["children"].append(n)
+            elif n["depth"] <= depth:
+                roots.append(n)
+
+        return roots
+
+    def get_pins_in_folder(self, folder_path: str) -> List[Dict]:
+        """Get all pins that reference files in a folder tree."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT path FROM folders WHERE path LIKE ?",
+                (f"{folder_path}%",),
+            ).fetchall()
+            paths = [r["path"] for r in rows]
+            paths.append(folder_path)
+
+            pins = []
+            seen = set()
+            for p in paths:
+                rows = conn.execute(
+                    "SELECT * FROM pins WHERE file_refs LIKE ?",
+                    (f"%{p}%",),
+                ).fetchall()
+                for r in rows:
+                    pin = dict(r)
+                    if pin["pin_id"] not in seen:
+                        seen.add(pin["pin_id"])
+                        pins.append(pin)
+            return pins
+
+    def get_files_in_folder(self, folder_path: str) -> List[Dict]:
+        """Get tracked files in a folder tree."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM file_nodes WHERE file_path LIKE ?",
+                (f"{folder_path}%",),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def folder_to_mermaid(self, root_path: str = "") -> str:
+        """Export folder tree as Mermaid diagram."""
+        tree = self.get_folder_tree(root_path)
+        lines = ["graph TD;"]
+        seen = set()
+
+        def walk(node, parent_label=None):
+            label = node["path"].replace("/", "_").replace("-", "_")
+            if label[0].isdigit():
+                label = "f_" + label
+            if label not in seen:
+                seen.add(label)
+                display = node["path"].split("/")[-1] or node["path"]
+                lines.append(f'    {label}["{display} ({node.get("pin_count",0)} pins)"];')
+            if parent_label:
+                lines.append(f"    {parent_label} --> {label};")
+            for child in node.get("children", []):
+                walk(child, label)
+
+        for root in tree:
+            walk(root)
+        return "\n".join(lines)
+
+    def update_folder_pin_counts(self) -> int:
+        """Recalculate pin_count for all folders."""
+        with self._conn() as conn:
+            folders = conn.execute("SELECT folder_id, path FROM folders").fetchall()
+            updated = 0
+            for f in folders:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM pins WHERE file_refs LIKE ?",
+                    (f"%{f['path']}%",),
+                ).fetchone()[0]
+                conn.execute(
+                    "UPDATE folders SET pin_count = ? WHERE folder_id = ?",
+                    (count, f["folder_id"]),
+                )
+                updated += 1
+            return updated
+
+    def get_top_folders(self, limit: int = 10) -> List[Dict]:
+        """Get most active folders by pin_count."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM folders ORDER BY pin_count DESC, last_active DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
 
     # ── Landmarks ────────────────────────────────────────────────────────
 
@@ -1594,18 +1922,22 @@ class CoordinateStore:
             # Blend: Z is a running slope, decays toward zero when stable
             new_z = current_z * 0.70 + z_delta * 0.30
             new_z = max(-1.0, min(1.0, new_z))
+            # Compute topology classification from updated metrics
+            # Must be done after confidence/z updates are known
+            topo = self._classify_from_metrics(
+                new_confidence, new_z, existing.get("activation_count", 0) + 1,
+                file_path, conn
+            )
             updates = [
                 "edit_count = edit_count + 1",
                 "activation_count = activation_count + 1",
                 "confidence = ?",
                 "z_trajectory = ?",
+                "purpose = ?",
                 "last_edited = ?",
                 "last_agent = ?",
             ]
-            params: list = [new_confidence, new_z, now, agent_id or "unknown"]
-            if purpose:
-                updates.append("purpose = ?")
-                params.append(purpose)
+            params: list = [new_confidence, new_z, topo, now, agent_id or "unknown"]
             if owning_landmark:
                 updates.append("owning_landmark = ?")
                 params.append(owning_landmark)
@@ -1614,11 +1946,14 @@ class CoordinateStore:
                 f"UPDATE file_nodes SET {', '.join(updates)} WHERE file_path = ?",
                 params,
             )
+            self._ensure_folders_for_path(file_path, conn)
             return existing["file_id"]
         else:
             initial_confidence = (
                 event_score * 0.20 + 0.10 if event_score is not None else 0.10
             )
+            # New files start as EXPLORATION (low confidence, just touched)
+            initial_purpose = purpose or "EXPLORATION"
             conn.execute(
                 """INSERT OR IGNORE INTO file_nodes
                    (file_id, file_path, purpose, language, edit_count,
@@ -1628,7 +1963,7 @@ class CoordinateStore:
                 (
                     file_id,
                     file_path,
-                    purpose,
+                    initial_purpose,
                     language,
                     initial_confidence,
                     agent_id or "unknown",
@@ -1637,6 +1972,7 @@ class CoordinateStore:
                     now,
                 ),
             )
+            self._ensure_folders_for_path(file_path, conn)
             return file_id
 
     def _build_session_edges(
@@ -1964,6 +2300,100 @@ class CoordinateStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def get_file_region_failures(
+        self, file_path: str, session_limit: int = 2, limit: int = 5
+    ) -> List[Dict]:
+        """Find failures in the neighborhood of a file.
+
+        Checks: 1) Failures on the file itself (recent sessions only)
+                2) Failures on files connected via pheromone edges (co-edited neighbors)
+
+        Uses a recency window (session_limit) to avoid stale escalation from
+        bugs that were already fixed in older sessions.
+
+        This is the topology-space equivalent of chain_region_failures — it
+        works in file relationship space (pheromone graph) rather than agent
+        behavior space (coordinate vectors).
+
+        Args:
+            file_path: The target file to check failures around.
+            session_limit: How many sessions back to look for failures.
+                          Default 2 = current session + 1 previous.
+            limit: Maximum number of failure events to return.
+
+        Returns:
+            List of failure event dicts, most recent first.
+        """
+        current_session = self.get_session_count()
+        session_cutoff = max(current_session - session_limit, 0)
+        failures = []
+
+        # 1. Failures on this file (recent sessions only)
+        file_events = self.get_file_history(file_path, limit=20)
+        for event in file_events:
+            if (event.get("outcome") == "fail" and
+                event.get("session_number", 0) >= session_cutoff):
+                failures.append(event)
+
+        # 2. Failures on co-edited neighbor files (pheromone-connected)
+        fn_id = _file_id(file_path)
+        with self._conn() as conn:
+            # Find neighbor files connected via pheromone edges
+            neighbors = conn.execute(
+                "SELECT target_id, weight FROM graph_edges "
+                "WHERE source_id = ? AND relationship = 'co_edited' "
+                "ORDER BY weight DESC LIMIT 5",
+                (str(fn_id),),
+            ).fetchall()
+            # Also check reverse direction (other files pointing to this one)
+            reverse_neighbors = conn.execute(
+                "SELECT source_id, weight FROM graph_edges "
+                "WHERE target_id = ? AND relationship = 'co_edited' "
+                "ORDER BY weight DESC LIMIT 5",
+                (str(fn_id),),
+            ).fetchall()
+
+            # Collect unique neighbor file IDs
+            neighbor_ids = set()
+            for row in neighbors:
+                neighbor_ids.add(row["target_id"])
+            for row in reverse_neighbors:
+                neighbor_ids.add(row["source_id"])
+
+            # Resolve file IDs to paths and get their failure events
+            for nid in neighbor_ids:
+                node_row = conn.execute(
+                    "SELECT file_path FROM file_nodes WHERE file_id = ?",
+                    (nid,),
+                ).fetchone()
+                if node_row:
+                    neighbor_path = node_row["file_path"]
+                    # Skip if same file (already checked above)
+                    if neighbor_path == file_path:
+                        continue
+                    neighbor_events = conn.execute(
+                        "SELECT * FROM code_events "
+                        "WHERE file_path = ? AND outcome = 'fail' "
+                        "AND session_number >= ? "
+                        "ORDER BY created_at DESC LIMIT ?",
+                        (neighbor_path, session_cutoff, limit),
+                    ).fetchall()
+                    for row in neighbor_events:
+                        failures.append(dict(row))
+
+        # Deduplicate by event_id (a file might appear in both directions)
+        seen_ids = set()
+        unique_failures = []
+        for f in failures:
+            eid = f.get("event_id", "")
+            if eid not in seen_ids:
+                seen_ids.add(eid)
+                unique_failures.append(f)
+
+        # Sort by recency and limit
+        unique_failures.sort(key=lambda x: x.get("created_at", 0), reverse=True)
+        return unique_failures[:limit]
+
     def get_related_tests(self, file_path: str) -> List[Dict]:
         """Get test nodes that cover a given implementation file."""
         fn_id = _file_id(file_path)
@@ -2248,6 +2678,39 @@ class CoordinateStore:
 
     # ── Topology Primitives ───────────────────────────────────────────────────
 
+    def _classify_from_metrics(
+        self,
+        confidence: float,
+        z_trajectory: float,
+        activation_count: int,
+        file_path: str,
+        conn,
+    ) -> str:
+        """Classify topology from pre-computed metrics + edge weight query.
+
+        This is the internal version used during upsert — it takes metrics
+        directly instead of re-querying the file_node, and reuses an existing
+        connection to avoid nested connection issues.
+        """
+        fn_id = _file_id(file_path)
+        row = conn.execute(
+            "SELECT AVG(weight) as avg_w FROM graph_edges "
+            "WHERE source_id = ? OR target_id = ?",
+            (str(fn_id), str(fn_id)),
+        ).fetchone()
+        avg_edge_weight = row["avg_w"] if row and row["avg_w"] else 1.0
+        y = min(avg_edge_weight / EDGE_WEIGHT_MAX, 1.0)
+
+        if z_trajectory >= 0.08:
+            return "ACQUISITION"
+        if z_trajectory <= -0.06 and confidence > 0.40:
+            return "EVOLUTION"
+        if confidence >= 0.65 and y >= 0.20 and abs(z_trajectory) < 0.06:
+            return "CORE"
+        if activation_count >= 3 and confidence < 0.60 and abs(z_trajectory) < 0.10:
+            return "EXPLORATION"
+        return "ORBIT"
+
     def classify_topology_primitive(self, file_path: str) -> str:
         """
         Classify a file_node into one of the five topology primitives from
@@ -2298,7 +2761,7 @@ class CoordinateStore:
             return "EVOLUTION"
 
         # CORE: high confidence, well-connected, stable
-        if confidence >= 0.65 and y >= 0.30 and abs(z) < 0.06:
+        if confidence >= 0.65 and y >= 0.20 and abs(z) < 0.06:
             return "CORE"
 
         # EXPLORATION: active (high activation) but low/mid confidence — being tried out

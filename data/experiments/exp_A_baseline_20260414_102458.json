@@ -1,0 +1,109 @@
+{
+  "task_id": "A",
+  "task_name": "Add error handling to a function",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "timestamp": "2026-04-14T10:24:48.712531",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 14624,
+  "total_output_tokens": 828,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 17.7,
+  "turns": 6,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1423,
+      "output_tokens": 82,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1423,
+      "cumulative_output": 82
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1597,
+      "output_tokens": 50,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3020,
+      "cumulative_output": 132
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2119,
+      "output_tokens": 55,
+      "reasoning_tokens": 0,
+      "cumulative_input": 5139,
+      "cumulative_output": 187
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2642,
+      "output_tokens": 63,
+      "reasoning_tokens": 0,
+      "cumulative_input": 7781,
+      "cumulative_output": 250
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3177,
+      "output_tokens": 66,
+      "reasoning_tokens": 0,
+      "cumulative_input": 10958,
+      "cumulative_output": 316
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3666,
+      "output_tokens": 512,
+      "reasoning_tokens": 0,
+      "cumulative_input": 14624,
+      "cumulative_output": 828
+    }
+  ],
+  "thread_id": "immortus:thread-8301-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cat bootstrap/session_start.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "wc -l bootstrap/session_start.py && head -n 100 bootstrap/session_start.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '40,80p' bootstrap/session_start.py"
+      },
+      "turn": 5
+    }
+  ]
+}

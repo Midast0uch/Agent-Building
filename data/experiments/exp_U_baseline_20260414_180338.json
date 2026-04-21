@@ -1,0 +1,245 @@
+{
+  "task_id": "U",
+  "task_name": "Add method with compress (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "qwen3.5-4b-claude-4.6-opus-reasoning-distilled-v2",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T18:02:30.724792",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 58748,
+  "total_output_tokens": 2069,
+  "total_reasoning_tokens": 1215,
+  "token_efficiency": 28.4,
+  "turns": 15,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1927,
+      "output_tokens": 126,
+      "reasoning_tokens": 101,
+      "cumulative_input": 1927,
+      "cumulative_output": 126
+    },
+    {
+      "turn": 2,
+      "input_tokens": 2001,
+      "output_tokens": 49,
+      "reasoning_tokens": 23,
+      "cumulative_input": 3928,
+      "cumulative_output": 175
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2552,
+      "output_tokens": 43,
+      "reasoning_tokens": 23,
+      "cumulative_input": 6480,
+      "cumulative_output": 218
+    },
+    {
+      "turn": 4,
+      "input_tokens": 3289,
+      "output_tokens": 54,
+      "reasoning_tokens": 29,
+      "cumulative_input": 9769,
+      "cumulative_output": 272
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3368,
+      "output_tokens": 512,
+      "reasoning_tokens": 193,
+      "cumulative_input": 13137,
+      "cumulative_output": 784
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3390,
+      "output_tokens": 214,
+      "reasoning_tokens": 188,
+      "cumulative_input": 16527,
+      "cumulative_output": 998
+    },
+    {
+      "turn": 7,
+      "input_tokens": 3941,
+      "output_tokens": 65,
+      "reasoning_tokens": 39,
+      "cumulative_input": 20468,
+      "cumulative_output": 1063
+    },
+    {
+      "turn": 8,
+      "input_tokens": 4110,
+      "output_tokens": 335,
+      "reasoning_tokens": 119,
+      "cumulative_input": 24578,
+      "cumulative_output": 1398
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4355,
+      "output_tokens": 220,
+      "reasoning_tokens": 194,
+      "cumulative_input": 28933,
+      "cumulative_output": 1618
+    },
+    {
+      "turn": 10,
+      "input_tokens": 4524,
+      "output_tokens": 56,
+      "reasoning_tokens": 32,
+      "cumulative_input": 33457,
+      "cumulative_output": 1674
+    },
+    {
+      "turn": 11,
+      "input_tokens": 4585,
+      "output_tokens": 100,
+      "reasoning_tokens": 77,
+      "cumulative_input": 38042,
+      "cumulative_output": 1774
+    },
+    {
+      "turn": 12,
+      "input_tokens": 5044,
+      "output_tokens": 57,
+      "reasoning_tokens": 29,
+      "cumulative_input": 43086,
+      "cumulative_output": 1831
+    },
+    {
+      "turn": 13,
+      "input_tokens": 5161,
+      "output_tokens": 109,
+      "reasoning_tokens": 86,
+      "cumulative_input": 48247,
+      "cumulative_output": 1940
+    },
+    {
+      "turn": 14,
+      "input_tokens": 5220,
+      "output_tokens": 65,
+      "reasoning_tokens": 41,
+      "cumulative_input": 53467,
+      "cumulative_output": 2005
+    },
+    {
+      "turn": 15,
+      "input_tokens": 5281,
+      "output_tokens": 64,
+      "reasoning_tokens": 41,
+      "cumulative_input": 58748,
+      "cumulative_output": 2069
+    }
+  ],
+  "thread_id": "immortus:thread-afda-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 3
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "target_large"
+      },
+      "turn": 4
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 7
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "@dataclass\nclass Order:\n    order_id: str\n    user_id: str\n    items: list[OrderItem] = field(default_factory=list)\n    status: str = \"pending\"\n    created_at: str = field(default_factory=lambda: datetime.now().isoformat())\n\n    @property\n    def total(self) -> float:\n        return sum(item.subtotal for i",
+        "new_text": "@dataclass\nclass Order:\n    order_id: str\n    user_id: str\n    items: list[OrderItem] = field(default_factory=list)\n    status: str = \"pending\"\n    created_at: str = field(default_factory=lambda: datetime.now().isoformat())\n\n    @property\n    def total(self) -> float:\n        return sum(item.subtotal for i in self.items)"
+      },
+      "turn": 8
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "class Store"
+      },
+      "turn": 10
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "Store"
+      },
+      "turn": 11
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "find_users_by_city Store"
+      },
+      "turn": 12
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "inventory"
+      },
+      "turn": 13
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "class Store"
+      },
+      "turn": 14
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "Store"
+      },
+      "turn": 15
+    }
+  ]
+}

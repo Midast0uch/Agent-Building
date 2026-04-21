@@ -5,7 +5,6 @@
   "pruneNotification": "minimal",
 
   "compress": {
-    "enabled": true,
     "permission": "allow",
     "mode": "range",
     "summaryBuffer": true,

@@ -1,0 +1,77 @@
+{
+  "task_id": "G",
+  "task_name": "Checkpoint mid-write and resume from NBL",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "timestamp": "2026-04-14T10:25:14.139116",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 8218,
+  "total_output_tokens": 1020,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 8.1,
+  "turns": 4,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1558,
+      "output_tokens": 143,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1558,
+      "cumulative_output": 143
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1684,
+      "output_tokens": 62,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3242,
+      "cumulative_output": 205
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2232,
+      "output_tokens": 303,
+      "reasoning_tokens": 0,
+      "cumulative_input": 5474,
+      "cumulative_output": 508
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2744,
+      "output_tokens": 512,
+      "reasoning_tokens": 0,
+      "cumulative_input": 8218,
+      "cumulative_output": 1020
+    }
+  ],
+  "thread_id": "immortus:thread-02c9-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 3
+    }
+  ]
+}

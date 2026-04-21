@@ -1,0 +1,124 @@
+{
+  "task_id": "U",
+  "task_name": "Add method + compress (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax/MiniMax-M2.5-0806",
+  "timestamp": "2026-04-14T19:19:13.627313",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 41621,
+  "total_output_tokens": 1025,
+  "total_reasoning_tokens": 608,
+  "turns": 15,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 3
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py check_stock"
+      },
+      "turn": 4
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "Store class check_stock inventory"
+      },
+      "turn": 5
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "def check_stock inventory"
+      },
+      "turn": 6
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "def check_stock"
+      },
+      "turn": 7
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py check_stock"
+      },
+      "turn": 8
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py Store class check_stock inventory"
+      },
+      "turn": 9
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py Store class"
+      },
+      "turn": 10
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_large.py check_stock inventory"
+      },
+      "turn": 11
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "Store.check_stock inventory"
+      },
+      "turn": 12
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "Store.check_stock implementation"
+      },
+      "turn": 13
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "Store.check_stock method lines"
+      },
+      "turn": 14
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def check_stock\" bootstrap/target_large.py"
+      },
+      "turn": 15
+    }
+  ]
+}

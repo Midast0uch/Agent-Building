@@ -1,0 +1,21 @@
+{
+  "task_id": "E",
+  "task_name": "Add subtract function (small file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "bc",
+  "timestamp": "2026-04-19T18:08:19.427083",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_reasoning_tokens": 0,
+  "turns": 0,
+  "tool_calls": []
+}

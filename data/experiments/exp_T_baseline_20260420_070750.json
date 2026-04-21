@@ -1,0 +1,94 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-04-20T07:07:33.842977",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 33253,
+  "total_output_tokens": 1886,
+  "total_reasoning_tokens": 0,
+  "turns": 10,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def search_products\" bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '197,220p' bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "def search_products(self, query: str, category: str | None = None) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        return results",
+        "new_text": "def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\n        \n        Args:\n            query: Search query string\n            category: Optional category filter\n            sort_by: Sort key - 'relevance', 'name', or 'price' (default: 'relevance')\n            descending: If True, sort in descending order (default: False)\n        \"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        \n        # Sort results based on sort_by parameter\n        if sort_by == 'name':\n            results.sort(key=lambda p: p.name.lower(), reverse=descending)\n        elif sort_by == 'price':\n            results.sort(key=lambda p: p.price, reverse=descending)\n        elif sort_by == 'relevance':\n            # Keep original order (relevance) - descending not applicable for relevance\n            pass\n        # Default to relevance for any other value\n        \n        return results"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -m py_compile bootstrap/target_large.py && echo \"Syntax OK\""
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nimport sys\nsys.path.insert(0, '.')\nfrom bootstrap.target_large import Product, Store\n\n# Create a test store\nstore = Store()\n# Add some test products\nstore._products['1'] = Product('1', 'Apple', 'fruit', 2.99, 'food')\nstore._products['2'] = Product('2', 'Banana', 'fruit', 1.99, 'food')\nstore._products['3'] = Product('3', 'Carrot', 'veggie', 0.99, 'food')\n\n# Test 1: Backward compatibility (no sort_by)\nresults = store.search_products('fruit')\nprint(f'Test 1 (backward compat): {len(results)} results')\nassert len(results) == 2, 'Should find 2 products'\n\n# Test 2: Sort by name ascending\nresults = store.search_products('fruit', sort_by='name')\nnames = [p.name for p in results]\nprint(f'Test 2 (name asc): {names}')\nassert names == ['Apple', 'Banana'], 'Should be sorted alphabetically'\n\n# Test 3: Sort by name descending\nresults = store.search_products('fruit', sort_by='name', descending=True)\nnames = [p.name for p in results]\nprint(f'Test 3 (name desc): {names}')\nassert names == ['Banana', 'Apple'], 'Should be sorted reverse alphabetically'\n\n# Test 4: Sort by price ascending\nresults = store.search_products('fruit', sort_by='price')\nnames = [p.name for p in results]\nprint(f'Test 4 (price asc): {names}')\nassert names == ['Banana', 'Apple'], 'Cheapest first'\n\n# Test 5: Sort by price descending\nresults = store.search_products('fruit', sort_by='price', descending=True)\nnames = [p.name for p in results]\nprint(f'Test 5 (price desc): {names}')\nassert names == ['Apple', 'Banana'], 'Most expensive first'\n\n# Test 6: With category filter (backward compat)\nresults = store.search_products('fruit', category='food')\nprint(f'Test 6 (with category): {len(results)} results')\nassert len(results) == 2\n\n# Test 7: With category and sort\nresults = store.search_products('fruit', category='food', sort_by='price')\nprint(f'Test 7 (category+sort): {results[0].name} cheapest')\nassert results[0].price == 1.99\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 7
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "description": "Refactored search_products method to add sort_by and descending parameters with sorting by name, price, or relevance"
+      },
+      "turn": 8
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "result": "pass",
+        "description": "All 7 tests passed: backward compatibility, name sort (asc/desc), price sort (asc/desc), category filter with sort"
+      },
+      "turn": 9
+    }
+  ],
+  "quality_syntax": true,
+  "quality_functional": false,
+  "quality_backward_compat": true,
+  "quality_details": "Functional test failed:  "
+}

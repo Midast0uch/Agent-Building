@@ -39,7 +39,15 @@
       }
     },
     "opencode-go": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "OpenCode Go",
+      "options": {
+        "baseURL": "https://opencode.ai/zen/go/v1"
+      },
       "models": {
+        "glm-5.1": {
+          "name": "GLM 5.1"
+        },
         "minimax-m2.5": {
           "name": "MiniMax M2.5 (tool executor)"
         }

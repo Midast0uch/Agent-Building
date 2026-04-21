@@ -1,0 +1,153 @@
+{
+  "task_id": "V",
+  "task_name": "Refactor with compress (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T18:07:17.413496",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 30053,
+  "total_output_tokens": 1062,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 28.3,
+  "turns": 9,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1869,
+      "output_tokens": 117,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1869,
+      "cumulative_output": 117
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1948,
+      "output_tokens": 47,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3817,
+      "cumulative_output": 164
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2472,
+      "output_tokens": 59,
+      "reasoning_tokens": 0,
+      "cumulative_input": 6289,
+      "cumulative_output": 223
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2996,
+      "output_tokens": 54,
+      "reasoning_tokens": 0,
+      "cumulative_input": 9285,
+      "cumulative_output": 277
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3521,
+      "output_tokens": 69,
+      "reasoning_tokens": 0,
+      "cumulative_input": 12806,
+      "cumulative_output": 346
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3603,
+      "output_tokens": 56,
+      "reasoning_tokens": 0,
+      "cumulative_input": 16409,
+      "cumulative_output": 402
+    },
+    {
+      "turn": 7,
+      "input_tokens": 4103,
+      "output_tokens": 76,
+      "reasoning_tokens": 0,
+      "cumulative_input": 20512,
+      "cumulative_output": 478
+    },
+    {
+      "turn": 8,
+      "input_tokens": 4730,
+      "output_tokens": 72,
+      "reasoning_tokens": 0,
+      "cumulative_input": 25242,
+      "cumulative_output": 550
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4811,
+      "output_tokens": 512,
+      "reasoning_tokens": 0,
+      "cumulative_input": 30053,
+      "cumulative_output": 1062
+    }
+  ],
+  "thread_id": "immortus:thread-c105-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cat bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"get_sales_report\" bootstrap/target_large.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '280,330p' bootstrap/target_large.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 7
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "target_large"
+      },
+      "turn": 8
+    }
+  ]
+}

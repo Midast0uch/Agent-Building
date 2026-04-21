@@ -1,0 +1,31 @@
+{
+  "name": "event_reasoning",
+  "layer": "event",
+  "enabled": false,
+  "description": "Surfaces coordinate event trail for bug-fix/refactor tasks. Activated by escalation from smart mode.",
+  "activation_triggers": [
+    "task_reasoning detects escalation keywords",
+    "navigate_reasoning detects fail_count > 0 (current session only)",
+    "region_failures near target file"
+  ],
+  "event_limit": 8,
+  "thread_aware": true,
+  "guidance_rules": {
+    "fail_count_gt_0": "⚠️ Past failures detected on this file. Review the failure details before editing.",
+    "edit_count_gte_3_and_test_gte_1": "You have extensive edit+test history on this file. Trust your knowledge — read once, edit, verify.",
+    "edit_count_gte_2": "You've edited this file before. Read once, then edit. Don't re-read after editing.",
+    "stale_context_warning": "Events from [previous session] may not reflect current file state. Verify with run_command before trusting."
+  },
+  "action_verbs": {
+    "file_edit": "edited",
+    "file_create": "created",
+    "test_run": "tested",
+    "note": "noted",
+    "git_commit": "committed"
+  },
+  "outcome_labels": {
+    "pass": "✅",
+    "fail": "❌",
+    "partial": "⚠️"
+  }
+}

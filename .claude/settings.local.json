@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m py_compile bootstrap/coordinates.py)",
+      "Bash(python -m py_compile bootstrap/session_start.py)",
+      "Bash(python -m py_compile bootstrap/kyudo.py)",
+      "Bash(python -m py_compile bootstrap/pin.py)",
+      "Bash(bun add:*)"
+    ]
+  }
+}

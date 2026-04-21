@@ -1,0 +1,147 @@
+{
+  "task_id": "E",
+  "task_name": "Build a knowledge summary (compression-forcing task)",
+  "param_name": "token_efficiency",
+  "param_value": "baseline",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:30:18.501356",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 79751,
+  "total_output_tokens": 2054,
+  "total_reasoning_tokens": 0,
+  "turns": 17,
+  "tool_calls": [
+    {
+      "name": "get_session",
+      "args": {},
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "session_start.py: purpose and key functions",
+        "pin_type": "decision",
+        "content": "Main entry point for IRIS agent sessions. Provides multiple modes: default (full output), --compact (shorter post-condense), --gate (health check only), --nbl (NBL numeric output), --objective (session objective). Key functions: run_kyudo() executes health gate subprocess, record_session_start() logs session to database, manages CoordinateStore for database operations.",
+        "tags": [
+          "mcm",
+          "bootstrap"
+        ]
+      },
+      "turn": 6
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "PiN (Primordial Information Node) CLI system for managing knowledge nodes in memory graph. Supports CRUD operations: --add to anchor knowledge (files, folders, docs, images, decisions, URLs, code fragments), --search for queries, --list with optional filters (--pin-type, --permanent), --link for graph edges between nodes, --bridge for cross-project landmark bridging. Types: decision, file, folder, image, doc, url, fragment. Coordinates system manages persistence.",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "pin"
+        ],
+        "title": "pin.py: PiN CRUD operations"
+      },
+      "turn": 7
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "KYUDO health gate - quorum sensing and system reorganization for IRIS Memory System. Performs health checks: check_database_exists() verifies DB file, check_database_integrity() runs PRAGMA integrity_check, check_required_tables() validates 13-table schema, check_schema_version() ensures version compatibility, check_recent_sessions() verifies session activity. Returns tuple of (success: bool, message: str) with detailed status.",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "kyudo"
+        ],
+        "title": "kyudo.py: health gate logic"
+      },
+      "turn": 8
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 9
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py purpose key functions"
+      },
+      "turn": 10
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "mcm bootstrap"
+      },
+      "turn": 11
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "mcm"
+      },
+      "turn": 12
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "session_start"
+      },
+      "turn": 13
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "pin.py PiN CRUD"
+      },
+      "turn": 14
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "pin.py"
+      },
+      "turn": 15
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "kyudo.py"
+      },
+      "turn": 16
+    }
+  ]
+}

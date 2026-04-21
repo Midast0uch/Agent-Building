@@ -1,0 +1,209 @@
+{
+  "task_id": "V",
+  "task_name": "Refactor with compress (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "qwen3.5-4b-claude-4.6-opus-reasoning-distilled-v2",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T18:03:38.518273",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 57149,
+  "total_output_tokens": 3162,
+  "total_reasoning_tokens": 671,
+  "token_efficiency": 18.1,
+  "turns": 14,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1945,
+      "output_tokens": 126,
+      "reasoning_tokens": 101,
+      "cumulative_input": 1945,
+      "cumulative_output": 126
+    },
+    {
+      "turn": 2,
+      "input_tokens": 2019,
+      "output_tokens": 52,
+      "reasoning_tokens": 26,
+      "cumulative_input": 3964,
+      "cumulative_output": 178
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2570,
+      "output_tokens": 51,
+      "reasoning_tokens": 25,
+      "cumulative_input": 6534,
+      "cumulative_output": 229
+    },
+    {
+      "turn": 4,
+      "input_tokens": 3121,
+      "output_tokens": 59,
+      "reasoning_tokens": 33,
+      "cumulative_input": 9655,
+      "cumulative_output": 288
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3290,
+      "output_tokens": 54,
+      "reasoning_tokens": 34,
+      "cumulative_input": 12945,
+      "cumulative_output": 342
+    },
+    {
+      "turn": 6,
+      "input_tokens": 4028,
+      "output_tokens": 49,
+      "reasoning_tokens": 24,
+      "cumulative_input": 16973,
+      "cumulative_output": 391
+    },
+    {
+      "turn": 7,
+      "input_tokens": 4107,
+      "output_tokens": 510,
+      "reasoning_tokens": 82,
+      "cumulative_input": 21080,
+      "cumulative_output": 901
+    },
+    {
+      "turn": 8,
+      "input_tokens": 4566,
+      "output_tokens": 54,
+      "reasoning_tokens": 28,
+      "cumulative_input": 25646,
+      "cumulative_output": 955
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4735,
+      "output_tokens": 81,
+      "reasoning_tokens": 51,
+      "cumulative_input": 30381,
+      "cumulative_output": 1036
+    },
+    {
+      "turn": 10,
+      "input_tokens": 5252,
+      "output_tokens": 512,
+      "reasoning_tokens": 34,
+      "cumulative_input": 35633,
+      "cumulative_output": 1548
+    },
+    {
+      "turn": 11,
+      "input_tokens": 5274,
+      "output_tokens": 512,
+      "reasoning_tokens": 60,
+      "cumulative_input": 40907,
+      "cumulative_output": 2060
+    },
+    {
+      "turn": 12,
+      "input_tokens": 5296,
+      "output_tokens": 512,
+      "reasoning_tokens": 115,
+      "cumulative_input": 46203,
+      "cumulative_output": 2572
+    },
+    {
+      "turn": 13,
+      "input_tokens": 5318,
+      "output_tokens": 78,
+      "reasoning_tokens": 40,
+      "cumulative_input": 51521,
+      "cumulative_output": 2650
+    },
+    {
+      "turn": 14,
+      "input_tokens": 5628,
+      "output_tokens": 512,
+      "reasoning_tokens": 18,
+      "cumulative_input": 57149,
+      "cumulative_output": 3162
+    }
+  ],
+  "thread_id": "immortus:thread-c105-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 5
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "target_large"
+      },
+      "turn": 6
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "@property\n    def get_sales_report(self) -> dict:\n        \"\"\"Generate a sales report with order statistics.\"\"\"\n        total_orders = len(self.orders)\n        completed_orders = sum(1 for o in self.orders if o.status == 'completed')\n        revenue = sum(o.total for o in self.orders if o.status == 'completed')\n        \n        return {\n            'total_orders': total_orders,\n            'completed_orders': completed_orders,\n            'revenue': revenue\n        }",
+        "new_text": "@property\n    def get_sales_report(self) -> dict:\n        \"\"\"Generate a sales report with order statistics.\n        \n        Returns:\n            dict containing:\n                - total_orders: count of all orders\n                - completed_orders: count of completed orders\n                - revenue: total revenue from completed orders\n                - cancelled_orders: count of cancelled orders\n                - cancelled_revenue: total value of cancelled orders\n                - net_revenue: revenue minus cancelled revenue\n        \"\"\"\n        total_orders = len(self.orders)\n        completed_orders = sum(1 for o in self.orders if o.status == 'completed')\n        revenue = sum(o.total for o in self.orders if o.status == 'completed')\n        \n        cancelled_orders = sum(1 for o in self.orders if o.status == 'cancelled')\n        cancelled_revenue = sum(o.total for o in self.orders if o.status == 'cancelled')\n        net_revenue = revenue - cancelled_revenue\n        \n        return {\n            'total_orders': total_orders,\n            'completed_orders': completed_orders,\n            'revenue': revenue,\n            'cancelled_orders': cancelled_orders,\n            'cancelled_revenue': cancelled_revenue,\n            'net_revenue': net_revenue\n        }"
+      },
+      "turn": 7
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "tail -50 bootstrap/target_large.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -A 20 'def get_sales_report' bootstrap/target_large.py"
+      },
+      "turn": 13
+    }
+  ]
+}

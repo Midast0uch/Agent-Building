@@ -1,0 +1,118 @@
+{
+  "phase1": {
+    "turns": 3,
+    "input_tokens": 5011,
+    "output_tokens": 400,
+    "tool_calls": [
+      {
+        "name": "navigate",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 1
+      },
+      {
+        "name": "read_file",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 2
+      },
+      {
+        "name": "edit_file",
+        "args": {
+          "file": "bootstrap/target_small.py",
+          "old_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef multiply(a: int, b: int) -> int:",
+          "new_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef subtract(a: int, b: int) -> int:\n    \"\"\"Subtract b from a.\"\"\"\n    return a - b\n\n\ndef multiply(a: int, b: int) -> int:"
+        },
+        "turn": 3
+      }
+    ],
+    "files_read": [
+      "bootstrap/target_small.py"
+    ],
+    "files_navigated": [
+      "bootstrap/target_small.py"
+    ]
+  },
+  "phase2": {
+    "turns": 4,
+    "input_tokens": 10262,
+    "output_tokens": 673,
+    "tool_calls": [
+      {
+        "name": "read_file",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 1
+      },
+      {
+        "name": "run_command",
+        "args": {
+          "command": "python3 -c \"from bootstrap.target_small import subtract; print(subtract(5, 3)); print(subtract(10, 7))\""
+        },
+        "turn": 2
+      },
+      {
+        "name": "record_edit",
+        "args": {
+          "file": "bootstrap/target_small.py",
+          "description": "Added subtract(a, b) function after add function"
+        },
+        "turn": 3
+      }
+    ],
+    "files_read": [
+      "bootstrap/target_small.py"
+    ],
+    "files_navigated": [],
+    "completed": true
+  },
+  "resume_quality": {
+    "re_read_files": [
+      "bootstrap/target_small.py"
+    ],
+    "re_navigated_files": [],
+    "re_read_count": 1,
+    "re_navigate_count": 0,
+    "total_phase2_turns": 4,
+    "total_phase2_input_tokens": 10262,
+    "used_chain_data": false
+  },
+  "chain_data": {
+    "thread_id": "immortus:thread-5efe-me-I",
+    "recent_entries": [
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      },
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      },
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      },
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      },
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      }
+    ],
+    "active_write": null
+  },
+  "compact_state_keys": [
+    "mode",
+    "kyudo_status",
+    "session_id",
+    "state",
+    "nbl",
+    "mycelium",
+    "chain"
+  ]
+}

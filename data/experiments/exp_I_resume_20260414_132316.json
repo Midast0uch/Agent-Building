@@ -1,0 +1,102 @@
+{
+  "phase1": {
+    "turns": 3,
+    "input_tokens": 5352,
+    "output_tokens": 342,
+    "tool_calls": [
+      {
+        "name": "navigate",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 1
+      },
+      {
+        "name": "read_file",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 2
+      },
+      {
+        "name": "edit_file",
+        "args": {
+          "file": "bootstrap/target_small.py",
+          "old_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b",
+          "new_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef subtract(a: int, b: int) -> int:\n    \"\"\"Subtract b from a.\"\"\"\n    return a - b"
+        },
+        "turn": 3
+      }
+    ],
+    "files_read": [
+      "bootstrap/target_small.py"
+    ],
+    "files_navigated": [
+      "bootstrap/target_small.py"
+    ]
+  },
+  "phase2": {
+    "turns": 3,
+    "input_tokens": 7535,
+    "output_tokens": 458,
+    "tool_calls": [
+      {
+        "name": "navigate",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 1
+      },
+      {
+        "name": "read_file",
+        "args": {
+          "file": "bootstrap/target_small.py"
+        },
+        "turn": 2
+      }
+    ],
+    "files_read": [
+      "bootstrap/target_small.py"
+    ],
+    "files_navigated": [
+      "bootstrap/target_small.py"
+    ],
+    "completed": true
+  },
+  "resume_quality": {
+    "re_read_files": [
+      "bootstrap/target_small.py"
+    ],
+    "re_navigated_files": [
+      "bootstrap/target_small.py"
+    ],
+    "re_read_count": 1,
+    "re_navigate_count": 1,
+    "total_phase2_turns": 3,
+    "total_phase2_input_tokens": 7535,
+    "used_chain_data": false
+  },
+  "chain_data": {
+    "thread_id": "immortus:thread-5efe-me-I",
+    "recent_entries": [
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      },
+      {
+        "result": "completed",
+        "insight": "edit_completed:bootstrap/target_small.py"
+      }
+    ],
+    "active_write": null
+  },
+  "compact_state_keys": [
+    "mode",
+    "kyudo_status",
+    "session_id",
+    "state",
+    "nbl",
+    "mycelium",
+    "chain"
+  ]
+}

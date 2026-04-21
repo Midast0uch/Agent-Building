@@ -1,0 +1,246 @@
+{
+  "protocol_version": "1.0",
+  "layer": 1,
+  "description": "Layer 1 behavior primitives \u2014 proven by MCM experiments (Sessions 1-5). Controls what the agent does automatically vs what it must be guided to do.",
+  "proven_by": "SESSION_4_FINDINGS.md",
+  "last_updated": "2026-04-19",
+  "workflow": {
+    "prescriptive": {
+      "source": "Experiment Session 4, Finding 1",
+      "result": "3 turns, 6,724 tokens, zero redundant calls",
+      "steps": [
+        "NAVIGATE: Call navigate(file) BEFORE editing. Gives topology, confidence, pheromone routes.",
+        "READ: Call read_file(file) ONCE. Do NOT re-read the same file.",
+        "EDIT: Call edit_file(file, old_text, new_text). Do NOT use write_file for existing files.",
+        "VERIFY: Call run_command() to verify (syntax check, functional test).",
+        "RECORD: Call record_edit(file) and record_test(file, result).",
+        "COMPRESS: When context feels heavy, call mcm_compress().",
+        "RECALL: After compress, call mcm_recall(query) to recover knowledge."
+      ],
+      "critical_rules": [
+        "Read each file ONCE. After compress, use grep/sed for specific lines \u2014 NOT read_file.",
+        "After mcm_compress() + mcm_recall(), proceed directly to edit_file(). Do NOT re-read.",
+        "After record_edit() and record_test(), the task is complete. Do NOT make additional edits.",
+        "Trust prescriptive chain data. If chain says ALREADY EDITED, verify with run_command \u2014 do NOT re-read."
+      ]
+    }
+  },
+  "chain_data": {
+    "format": "prescriptive",
+    "source": "Experiment Session 4, Finding 1",
+    "proven_result": "Prescriptive chain data eliminates re-reads and re-navigates. Descriptive chain data causes re-reads.",
+    "template": "ALREADY EDITED: {file} \u2014 do NOT edit or re-read these files again\n\u2192 NEXT: {next_action}",
+    "descriptive_format_fails_because": "Descriptive says 'completed: edit_completed:file.py'. Model re-reads to verify. Prescriptive says 'ALREADY EDITED: file.py \u2014 do NOT edit again'. Model trusts it."
+  },
+  "topology": {
+    "warnings_summary": {
+      "source": "Experiment Session 4, Finding 2",
+      "proven_result": "Essential for smaller models. Without pheromone routes, 9B model spirals (4 mcm_recall calls, get_session, 10 turns, FAILED).",
+      "description": "Pheromone routes from coordinate DB. Shows which files the agent has touched, their confidence, and gradient warnings. Essential scaffolding for models that need external memory to compensate for smaller internal capacity."
+    },
+    "topology_only": {
+      "source": "Experiment Session 4, Finding 2",
+      "proven_result": "Best for larger models (3-4 turns, 6,724 tokens). CATASTROPHIC for 9B model (10 turns, 33K tokens, FAILED).",
+      "description": "Topology dimensions only, no pheromone routes. Larger models don't need routes \u2014 removing them saves tokens."
+    },
+    "dimensions": {
+      "core": "Files edited multiple times (home base). core > 0 \u2192 trust edits on them.",
+      "acquisition": "Files being learned (confidence rising).",
+      "exploration": "Files touched (any interaction). exploration > 0 \u2192 don't re-explore.",
+      "evolution": "Files being refactored (confidence falling). evolution > 0 \u2192 be careful.",
+      "orbit": "Files connected to core (edges)."
+    },
+    "confidence": {
+      "system": "Overall system confidence. < 0.5 \u2192 verify changes.",
+      "domain": "Domain knowledge confidence.",
+      "toolpath": "Tool usage confidence."
+    }
+  },
+  "pins_in_compact": {
+    "source": "Experiment Session 4, Finding 3",
+    "proven_result": "Rich PiNs in compact state HURT the 9B model. It explored the PiN system instead of doing the task. MiniMax handled PiNs fine but didn't benefit.",
+    "rule": "Do NOT inject rich PiN content into compact state. Only inject prescriptive chain data. PiNs should be accessed via mcm_recall() when needed, not pre-loaded."
+  },
+  "suggested_next": {
+    "format": "specific",
+    "source": "Experiment Session 4, tool descriptions",
+    "proven_result": "Specific next-step descriptions in tool responses guide the agent through the workflow without system prompt overhead.",
+    "descriptions": {
+      "get_session": "After: call navigate(file) before editing.",
+      "navigate": "After: edit the file, then verify with a test command, then call record_test(file, 'pass').",
+      "record_edit": "After: verify your edit (syntax, quality, tests), then call record_test(file, 'pass').",
+      "record_test": "After: if task is done, call pin_add(title, 'decision', tags=['mcm']) to save what you learned, then mcm_compress() to free context.",
+      "mcm_compress": "After: call mcm_recall(query) to recover knowledge, then use grep/sed to re-read ONLY the specific lines you need \u2014 do NOT re-read the entire file.",
+      "mcm_recall": "After: proceed to edit_file() to make the change. If you need specific code, use run_command with grep/sed \u2014 do NOT re-read the entire file.",
+      "pin_add": "After: if task is complete, call mcm_compress() to free context. Otherwise continue with navigate(file).",
+      "pin_search": "After: use the PiN context to make informed decisions, call navigate(file) before editing referenced files."
+    }
+  },
+  "model_adaptive": {
+    "source": "Experiment Session 4, Best Configs Per Model",
+    "configs": {
+      "larger_model": {
+        "system_prompt": "trust_context",
+        "topology": "topology_only",
+        "edit_tool": "edit_file",
+        "chain_format": "prescriptive",
+        "result": "3 turns, 6,724 tokens, zero redundant calls"
+      },
+      "smaller_model": {
+        "system_prompt": "trust_context",
+        "topology": "topology_warnings_summary",
+        "edit_tool": "edit_file",
+        "chain_format": "prescriptive",
+        "result": "5 turns, 13,609 tokens, no re-navigate",
+        "never_use": "topology_only \u2014 causes catastrophic failure"
+      }
+    }
+  },
+  "event_recording": {
+    "auto_record": {
+      "navigate": {
+        "event_type": "navigate",
+        "chain": "toolpath\u2192context"
+      },
+      "read": {
+        "event_type": "read",
+        "chain": "context\u2192context"
+      },
+      "glob": {
+        "event_type": "read",
+        "chain": "context\u2192context"
+      },
+      "grep": {
+        "event_type": "read",
+        "chain": "context\u2192context"
+      },
+      "lsp_diagnostics": {
+        "event_type": "read",
+        "chain": "context\u2192context"
+      },
+      "edit": {
+        "event_type": "file_edit",
+        "chain": "context,toolpath\u2192conduct"
+      },
+      "write": {
+        "event_type": "file_create",
+        "chain": "context,toolpath\u2192conduct"
+      },
+      "bash_verify": {
+        "event_type": "test_run",
+        "chain": "conduct\u2192domain"
+      }
+    },
+    "mcp_tools": {
+      "record_edit": {
+        "chain": "conduct\u2192domain"
+      },
+      "record_test": {
+        "chain": "conduct\u2192domain"
+      },
+      "record_create": {
+        "chain": "conduct\u2192domain"
+      },
+      "mcm_compress": {
+        "chain": "context\u2192capability"
+      },
+      "mcm_recall": {
+        "chain": "capability\u2192context,toolpath"
+      },
+      "pin_search": {
+        "chain": "capability\u2192context,toolpath"
+      }
+    }
+  },
+  "reasoning": {
+    "enabled": true,
+    "reasoning_mode": "smart",
+    "modules_path": "bootstrap/mcm_protocol/reasoning_modules/",
+    "description": "DB-driven reasoning hooks \u2014 prescriptive rules derived from coordinate state that shape agent decision-making. Not informational \u2014 actionable. The agent reasons WITH the DB, not just sees it. INERT until enabled=true \u2014 experiments only.",
+    "source": "Experiment Session 4 Finding 4 + Session 5 topology fix. Topology/confidence/routes can drive prescriptive guidance but were never implemented as reasoning hooks.",
+    "principle": "Inject prescriptive IF/THEN rules based on current DB state. The agent doesn't just see topology numbers \u2014 it receives explicit guidance about what those numbers mean for its behavior. This is the Layer 1 version of Layer 2 action JSON modules.",
+    "experiment_note": "Set enabled=true to activate reasoning injection. Each layer has its own enabled flag for A/B testing. When enabled=false (default), the system behaves exactly as before \u2014 zero impact on production.",
+    "injection_layers": {
+      "nbl_expansion": {
+        "enabled": false,
+        "description": "Expand NBL with reasoning state bits. The NBL already encodes topology and confidence \u2014 add derived reasoning flags that the MCP server decodes into prescriptive rules. INERT until enabled=true.",
+        "encoding": "Add 1 vector (3 values) to NBL: reasoning_flags = (edit_trust, explore_guidance, confidence_level). Each 0-999 encoding of a 0-1 float.",
+        "fields": [
+          {
+            "field": "edit_trust",
+            "scale": 1000,
+            "source": "max(core_count, exploration_count) / total_files",
+            "meaning": "How much to trust existing edits. 1.0 = all files are CORE/EXPLORATION, trust fully. 0.0 = all UNKNOWN, read carefully."
+          },
+          {
+            "field": "explore_guidance",
+            "scale": 1000,
+            "source": "1.0 - (exploration_count / total_files)",
+            "meaning": "How much exploration is needed. 1.0 = no files explored yet, explore first. 0.0 = all files explored, don't re-explore."
+          },
+          {
+            "field": "confidence_level",
+            "scale": 1000,
+            "source": "system_confidence",
+            "meaning": "Overall confidence. >0.5 = proceed confidently. <0.3 = verify everything. 0.3-0.5 = cautious progress."
+          }
+        ]
+      },
+      "navigate_response": {
+        "enabled": false,
+        "description": "Add a 'reasoning' field to navigate() responses with file-specific prescriptive rules based on the file's topology purpose and pheromone routes. INERT until enabled=true.",
+        "rules_by_topology": {
+          "CORE": "You have edited this file multiple times. Trust your knowledge \u2014 proceed with edit without re-reading.",
+          "EXPLORATION": "You've touched this file before. Trust your edits \u2014 proceed with edit.",
+          "ACQUISITION": "You're learning this file. Read once carefully, then edit.",
+          "EVOLUTION": "This file is being refactored (confidence falling). Be careful \u2014 verify changes thoroughly.",
+          "ORBIT": "This file is connected to your core files but you haven't edited it directly. Read carefully before editing.",
+          "UNKNOWN": "First interaction with this file. Navigate first, then read once, then edit."
+        },
+        "rules_by_pheromone": {
+          "strong_route": "IF route weight > 1.0 \u2192 strong co-edit relationship. This file is likely relevant to your current work.",
+          "weak_route": "IF route weight 0.5-1.0 \u2192 moderate connection. May be relevant.",
+          "no_route": "IF no routes \u2192 uncharted territory. Proceed carefully."
+        },
+        "gradient_warning_rule": "IF gradient_warnings present \u2192 heed them. They mark known pitfalls from past sessions."
+      },
+      "session_response": {
+        "enabled": false,
+        "description": "Add a 'reasoning' field to get_session() responses with global prescriptive rules based on overall system state. INERT until enabled=true.",
+        "rules_by_confidence": {
+          "high": "IF system confidence > 0.5 \u2192 proceed confidently. Trust your edits and decisions.",
+          "medium": "IF system confidence 0.3-0.5 \u2192 cautious progress. Verify changes before recording.",
+          "low": "IF system confidence < 0.3 \u2192 verify everything. Search PiNs for past decisions before making new ones."
+        },
+        "rules_by_topology": {
+          "core_dominant": "IF core > 50% of files \u2192 strong home base. Trust your knowledge of these files.",
+          "exploration_dominant": "IF exploration > 50% \u2192 still exploring. Don't re-explore files you've already touched.",
+          "orbit_dominant": "IF orbit > 50% \u2192 many connected but unedited files. Read carefully before editing orbit files.",
+          "unknown_dominant": "IF unknown > 50% \u2192 early session. Navigate first to build context."
+        },
+        "rules_by_pins": {
+          "many_decisions": "IF decision pins > 10 \u2192 rich decision history. Search PiNs before making new decisions.",
+          "few_decisions": "IF decision pins < 5 \u2192 limited history. Create PiNs for significant decisions to build knowledge.",
+          "recent_warnings": "IF active warnings > 0 \u2192 heed warnings. They mark known issues from past sessions."
+        }
+      }
+    },
+    "anti_patterns": [
+      "Re-reading CORE or EXPLORATION files. If topology says you've edited it, trust your edits.",
+      "Exploring files you've already explored. If exploration > 0, don't re-explore.",
+      "Making decisions without checking past decisions. Always pin_search before deciding.",
+      "Proceeding confidently when confidence is low. Low confidence means verify more.",
+      "Ignoring gradient warnings. They mark known pitfalls from past sessions."
+    ]
+  },
+  "pin_creation": {
+    "auto_on_create": true,
+    "content_format_guide": {
+      "brief": "Quick decisions, observations, status updates. One-liner content. Default.",
+      "rich": "New files, significant changes, experiment findings, architectural decisions. Structured markdown with sections (Problem, Fix, Impact)."
+    },
+    "file_refs_priority": "Always include file_refs for referenced files. This is the primary value for mcm_recall \u2014 file paths let the agent navigate directly without re-reading.",
+    "compact_state_rule": "Do NOT inject rich PiN content into compact state. PiNs are accessed via mcm_recall only. Proven by Session 4 Finding 3: rich PiNs in compact state HURT smaller models.",
+    "shell_escaping": "pin_add uses JSON-over-stdin (--json-stdin) to avoid shell escaping issues with special characters in content. Never pass content through CLI args."
+  }
+}

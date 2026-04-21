@@ -1,0 +1,287 @@
+{
+  "task_id": "U",
+  "task_name": "Add method with compress (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5-0716",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T17:50:24.806903",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 80869,
+  "total_output_tokens": 4897,
+  "total_reasoning_tokens": 1498,
+  "token_efficiency": 16.5,
+  "turns": 20,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1812,
+      "output_tokens": 244,
+      "reasoning_tokens": 219,
+      "cumulative_input": 1812,
+      "cumulative_output": 244
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1886,
+      "output_tokens": 49,
+      "reasoning_tokens": 23,
+      "cumulative_input": 3698,
+      "cumulative_output": 293
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2437,
+      "output_tokens": 41,
+      "reasoning_tokens": 21,
+      "cumulative_input": 6135,
+      "cumulative_output": 334
+    },
+    {
+      "turn": 4,
+      "input_tokens": 3151,
+      "output_tokens": 50,
+      "reasoning_tokens": 25,
+      "cumulative_input": 9286,
+      "cumulative_output": 384
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3230,
+      "output_tokens": 232,
+      "reasoning_tokens": 206,
+      "cumulative_input": 12516,
+      "cumulative_output": 616
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3781,
+      "output_tokens": 65,
+      "reasoning_tokens": 39,
+      "cumulative_input": 16297,
+      "cumulative_output": 681
+    },
+    {
+      "turn": 7,
+      "input_tokens": 3950,
+      "output_tokens": 326,
+      "reasoning_tokens": 95,
+      "cumulative_input": 20247,
+      "cumulative_output": 1007
+    },
+    {
+      "turn": 8,
+      "input_tokens": 4212,
+      "output_tokens": 90,
+      "reasoning_tokens": 65,
+      "cumulative_input": 24459,
+      "cumulative_output": 1097
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4275,
+      "output_tokens": 58,
+      "reasoning_tokens": 32,
+      "cumulative_input": 28734,
+      "cumulative_output": 1155
+    },
+    {
+      "turn": 10,
+      "input_tokens": 4444,
+      "output_tokens": 54,
+      "reasoning_tokens": 29,
+      "cumulative_input": 33178,
+      "cumulative_output": 1209
+    },
+    {
+      "turn": 11,
+      "input_tokens": 4507,
+      "output_tokens": 512,
+      "reasoning_tokens": 51,
+      "cumulative_input": 37685,
+      "cumulative_output": 1721
+    },
+    {
+      "turn": 12,
+      "input_tokens": 4529,
+      "output_tokens": 67,
+      "reasoning_tokens": 41,
+      "cumulative_input": 42214,
+      "cumulative_output": 1788
+    },
+    {
+      "turn": 13,
+      "input_tokens": 4594,
+      "output_tokens": 512,
+      "reasoning_tokens": 50,
+      "cumulative_input": 46808,
+      "cumulative_output": 2300
+    },
+    {
+      "turn": 14,
+      "input_tokens": 4616,
+      "output_tokens": 66,
+      "reasoning_tokens": 41,
+      "cumulative_input": 51424,
+      "cumulative_output": 2366
+    },
+    {
+      "turn": 15,
+      "input_tokens": 4690,
+      "output_tokens": 58,
+      "reasoning_tokens": 32,
+      "cumulative_input": 56114,
+      "cumulative_output": 2424
+    },
+    {
+      "turn": 16,
+      "input_tokens": 4859,
+      "output_tokens": 512,
+      "reasoning_tokens": 95,
+      "cumulative_input": 60973,
+      "cumulative_output": 2936
+    },
+    {
+      "turn": 17,
+      "input_tokens": 4881,
+      "output_tokens": 512,
+      "reasoning_tokens": 145,
+      "cumulative_input": 65854,
+      "cumulative_output": 3448
+    },
+    {
+      "turn": 18,
+      "input_tokens": 4903,
+      "output_tokens": 512,
+      "reasoning_tokens": 44,
+      "cumulative_input": 70757,
+      "cumulative_output": 3960
+    },
+    {
+      "turn": 19,
+      "input_tokens": 4925,
+      "output_tokens": 425,
+      "reasoning_tokens": 194,
+      "cumulative_input": 75682,
+      "cumulative_output": 4385
+    },
+    {
+      "turn": 20,
+      "input_tokens": 5187,
+      "output_tokens": 512,
+      "reasoning_tokens": 51,
+      "cumulative_input": 80869,
+      "cumulative_output": 4897
+    }
+  ],
+  "thread_id": "immortus:thread-7edc-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 3
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "target_large"
+      },
+      "turn": 4
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "    def restock_product(self, product_id: str, quantity: int) -> None:\n        for item in self.inventory:\n            if item.product_id == product_id:\n                item.quantity = min(item.quantity + quantity, max_quantity)\n                break\n        else:\n            raise ValueError(f\"Product {product_id} not found\")",
+        "new_text": "    def restock_product(self, product_id: str, quantity: int) -> None:\n        for item in self.inventory:\n            if item.product_id == product_id:\n                item.quantity = min(item.quantity + quantity, max_quantity)\n                break\n        else:\n            raise ValueError(f\"Product {product_id} not found\")\n\n    def get_inventory_value(self) -> float:\n        \"\"\"Calculate total inventory value: sum of price * quantity for all products.\"\"\"\n        return sum(item.price * item.quantity for item in self.inventory)"
+      },
+      "turn": 7
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "restock_product"
+      },
+      "turn": 8
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "restock_product"
+      },
+      "turn": 10
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "def restock_product"
+      },
+      "turn": 12
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 14
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 15
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "    def restock_product(self, product_id: str, quantity: int) -> None:\n        for item in self.inventory:\n            if item.product_id == product_id:\n                item.quantity = min(item.quantity + quantity, max_quantity)\n                break\n        else:\n            raise ValueError(f\"Product {product_id} not found\")",
+        "new_text": "    def restock_product(self, product_id: str, quantity: int) -> None:\n        for item in self.inventory:\n            if item.product_id == product_id:\n                item.quantity = min(item.quantity + quantity, max_quantity)\n                break\n        else:\n            raise ValueError(f\"Product {product_id} not found\")\n\n    def get_inventory_value(self) -> float:\n        \"\"\"Calculate total inventory value: sum of price * quantity for all products.\"\"\"\n        return sum(item.price * item.quantity for item in self.inventory)"
+      },
+      "turn": 19
+    }
+  ]
+}

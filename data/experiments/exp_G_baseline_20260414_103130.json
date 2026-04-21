@@ -1,0 +1,93 @@
+{
+  "task_id": "G",
+  "task_name": "Checkpoint mid-write and resume from NBL",
+  "param_name": "baseline",
+  "param_value": "phase4_checkpoint",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "timestamp": "2026-04-14T10:31:12.030830",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 13746,
+  "total_output_tokens": 1926,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 7.1,
+  "turns": 6,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1558,
+      "output_tokens": 158,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1558,
+      "cumulative_output": 158
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1684,
+      "output_tokens": 65,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3242,
+      "cumulative_output": 223
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2232,
+      "output_tokens": 167,
+      "reasoning_tokens": 0,
+      "cumulative_input": 5474,
+      "cumulative_output": 390
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2720,
+      "output_tokens": 512,
+      "reasoning_tokens": 0,
+      "cumulative_input": 8194,
+      "cumulative_output": 902
+    },
+    {
+      "turn": 5,
+      "input_tokens": 2757,
+      "output_tokens": 512,
+      "reasoning_tokens": 0,
+      "cumulative_input": 10951,
+      "cumulative_output": 1414
+    },
+    {
+      "turn": 6,
+      "input_tokens": 2795,
+      "output_tokens": 512,
+      "reasoning_tokens": 0,
+      "cumulative_input": 13746,
+      "cumulative_output": 1926
+    }
+  ],
+  "thread_id": "immortus:thread-02c9-oint",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 3
+    }
+  ]
+}

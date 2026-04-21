@@ -1,0 +1,33 @@
+{
+  "name": "task_reasoning",
+  "layer": "task",
+  "enabled": true,
+  "complexity_detection": {
+    "escalation_patterns": [
+      "\\bfix\\w*\\b", "\\bbug\\w*\\b", "\\bfail\\w*\\b", "\\bdebug\\w*\\b",
+      "\\bregress\\w*\\b", "\\bbroken\\b", "\\brepair\\w*\\b"
+    ],
+    "complex_patterns": [
+      "\\brefactor\\w*\\b", "\\brestructur\\w*\\b", "\\breorganiz\\w*\\b",
+      "\\brename\\b", "\\bmove\\b", "\\bextract\\b", "\\bcorrect\\w*\\b",
+      "\\btest\\w*\\b"
+    ],
+    "simple_patterns": [
+      "\\badd\\b", "\\bcreate\\b", "\\binsert\\b", "\\bnew\\b",
+      "\\bdefine\\b", "\\bimplement\\b"
+    ],
+    "min_edit_count_for_complex": 3,
+    "recency_window_sessions": 2
+  },
+  "mode_selection": {
+    "simple": "smart",
+    "complex": "smart",
+    "escalation": "smart_events"
+  },
+  "complex_task_guidance": {
+    "style": "adaptive",
+    "decision_surfacing": true,
+    "gradient_warnings_prominent": true,
+    "completion_gate_strength": "moderate"
+  }
+}

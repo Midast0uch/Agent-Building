@@ -1,0 +1,220 @@
+{
+  "task_id": "L",
+  "task_name": "Add a method to a class (medium file, baseline)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "navigate_depth": "topology_warnings_summary",
+  "response_truncation": "full",
+  "timestamp": "2026-04-14T17:31:31.320351",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 45354,
+  "total_output_tokens": 1468,
+  "total_reasoning_tokens": 0,
+  "token_efficiency": 30.9,
+  "turns": 13,
+  "turn_tokens": [
+    {
+      "turn": 1,
+      "input_tokens": 1617,
+      "output_tokens": 75,
+      "reasoning_tokens": 0,
+      "cumulative_input": 1617,
+      "cumulative_output": 75
+    },
+    {
+      "turn": 2,
+      "input_tokens": 1699,
+      "output_tokens": 50,
+      "reasoning_tokens": 0,
+      "cumulative_input": 3316,
+      "cumulative_output": 125
+    },
+    {
+      "turn": 3,
+      "input_tokens": 2202,
+      "output_tokens": 52,
+      "reasoning_tokens": 0,
+      "cumulative_input": 5518,
+      "cumulative_output": 177
+    },
+    {
+      "turn": 4,
+      "input_tokens": 2705,
+      "output_tokens": 70,
+      "reasoning_tokens": 0,
+      "cumulative_input": 8223,
+      "cumulative_output": 247
+    },
+    {
+      "turn": 5,
+      "input_tokens": 3219,
+      "output_tokens": 69,
+      "reasoning_tokens": 0,
+      "cumulative_input": 11442,
+      "cumulative_output": 316
+    },
+    {
+      "turn": 6,
+      "input_tokens": 3298,
+      "output_tokens": 68,
+      "reasoning_tokens": 0,
+      "cumulative_input": 14740,
+      "cumulative_output": 384
+    },
+    {
+      "turn": 7,
+      "input_tokens": 3762,
+      "output_tokens": 305,
+      "reasoning_tokens": 0,
+      "cumulative_input": 18502,
+      "cumulative_output": 689
+    },
+    {
+      "turn": 8,
+      "input_tokens": 3999,
+      "output_tokens": 202,
+      "reasoning_tokens": 0,
+      "cumulative_input": 22501,
+      "cumulative_output": 891
+    },
+    {
+      "turn": 9,
+      "input_tokens": 4216,
+      "output_tokens": 66,
+      "reasoning_tokens": 0,
+      "cumulative_input": 26717,
+      "cumulative_output": 957
+    },
+    {
+      "turn": 10,
+      "input_tokens": 4295,
+      "output_tokens": 94,
+      "reasoning_tokens": 0,
+      "cumulative_input": 31012,
+      "cumulative_output": 1051
+    },
+    {
+      "turn": 11,
+      "input_tokens": 4422,
+      "output_tokens": 52,
+      "reasoning_tokens": 0,
+      "cumulative_input": 35434,
+      "cumulative_output": 1103
+    },
+    {
+      "turn": 12,
+      "input_tokens": 4914,
+      "output_tokens": 117,
+      "reasoning_tokens": 0,
+      "cumulative_input": 40348,
+      "cumulative_output": 1220
+    },
+    {
+      "turn": 13,
+      "input_tokens": 5006,
+      "output_tokens": 248,
+      "reasoning_tokens": 0,
+      "cumulative_input": 45354,
+      "cumulative_output": 1468
+    }
+  ],
+  "thread_id": "immortus:thread-718a-ault",
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "wc -l bootstrap/target_medium.py && cat bootstrap/target_medium.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def search_items\" bootstrap/target_medium.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '120,170p' bootstrap/target_medium.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "old_text": "return SearchResult(\n        query=query,\n        matches=matches,\n        total_count=len(matches),\n        search_time_ms=elapsed,\n    )\n\n\ndef validate_item(item: Item) -> Tuple[bool, List[str]]:",
+        "new_text": "return SearchResult(\n        query=query,\n        matches=matches,\n        total_count=len(matches),\n        search_time_ms=elapsed,\n    )\n\n\ndef find_by_name(items: list, name: str) -> list:\n    \"\"\"Search through a list of Item objects and return all items whose name contains the search string (case-insensitive).\"\"\"\n    search_term = name.lower()\n    return [item for item in items if search_term in item.name.lower()]\n\n\ndef validate_item(item: Item) -> Tuple[bool, List[str]]:"
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_medium import Item, find_by_name\n\n# Test the function\nitems = [\n    Item(name='Apple', value=1.0),\n    Item(name='Banana', value=2.0),\n    Item(name='Apricot', value=3.0),\n    Item(name='Cherry', value=4.0),\n]\n\n# Case-insensitive search\nresult = find_by_name(items, 'apple')\nprint('Search \\\"apple\\\":', [i.name for i in result])\n\nresult = find_by_name(items, 'ERRY')\nprint('Search \\\"ERRY\\\":', [i.name for i in result])\n\nresult = find_by_name(items, 'xyz')\nprint('Search \\\"xyz\\\":', result)\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 8
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "description": "Added find_by_name function after search_items"
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -m pytest tests/test_target_medium.py -v 2>/dev/null || python3 -c \"import sys; sys.path.insert(0, '.'); from tests.test_target_medium import *; print('Test module loads OK')\""
+      },
+      "turn": 10
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "ls -la tests/ 2>/dev/null || ls -la"
+      },
+      "turn": 11
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "result": "pass",
+        "description": "find_by_name function works correctly - verified via manual test"
+      },
+      "turn": 12
+    }
+  ]
+}

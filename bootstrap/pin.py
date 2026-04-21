@@ -57,6 +57,55 @@ _DB_PATH = os.path.join(
 )
 
 PIN_TYPES = ["note", "file", "folder", "image", "doc", "url", "decision", "fragment"]
+CONTENT_FORMATS = ["brief", "rich"]
+
+
+def cmd_json_stdin(store: CoordinateStore, data: dict) -> None:
+    """Handle JSON payload from stdin. Used by MCP server to avoid shell escaping issues."""
+    action = data.get("action", "add")
+    if action == "add":
+        pin_id = store.add_pin(
+            title=data["title"],
+            pin_type=data.get("pin_type", "note"),
+            content=data.get("content", ""),
+            content_format=data.get("content_format", "brief"),
+            tags=data.get("tags", []),
+            file_refs=data.get("file_refs", []),
+            image_refs=data.get("image_refs", []),
+            url_refs=data.get("url_refs", []),
+            project_id=data.get("project_id"),
+            is_permanent=data.get("permanent", False),
+        )
+        ptype = data.get("pin_type", "note")
+        print(f"PiN CREATED: {pin_id}  [{ptype}]")
+        print(f"  Title: {data['title']}")
+        if data.get("tags"):
+            print(f"  Tags:  {', '.join(data['tags'])}")
+        if data.get("file_refs"):
+            print(f"  Files: {', '.join(data['file_refs'])}")
+        if data.get("image_refs"):
+            print(f"  Images:{', '.join(data['image_refs'])}")
+        if data.get("url_refs"):
+            print(f"  URLs:  {', '.join(data['url_refs'])}")
+        if data.get("permanent"):
+            print("  ★ PERMANENT — will never decay")
+        if data.get("content_format", "brief") == "rich":
+            print("  📋 RICH — structured markdown content")
+    elif action == "update":
+        store.update_pin(
+            pin_id=data["pin_id"],
+            content=data.get("content"),
+            content_format=data.get("content_format"),
+            tags=data.get("tags"),
+            file_refs=data.get("file_refs"),
+            image_refs=data.get("image_refs"),
+            url_refs=data.get("url_refs"),
+            is_permanent=data.get("permanent") if "permanent" in data else None,
+        )
+        print(f"PiN UPDATED: {data['pin_id']}")
+    else:
+        print(f"ERROR: Unknown action '{action}'. Supported: add, update")
+        sys.exit(1)
 
 
 def cmd_add(store: CoordinateStore, args) -> None:
@@ -64,6 +113,7 @@ def cmd_add(store: CoordinateStore, args) -> None:
         title=args.add,
         pin_type=args.pin_type or "note",
         content=args.content or "",
+        content_format=args.content_format or "brief",
         tags=args.tags or [],
         file_refs=args.file_refs or [],
         image_refs=args.image_refs or [],
@@ -84,6 +134,8 @@ def cmd_add(store: CoordinateStore, args) -> None:
         print(f"  URLs:  {', '.join(args.url_refs)}")
     if args.permanent:
         print("  ★ PERMANENT — will never decay")
+    if (args.content_format or "brief") == "rich":
+        print("  📋 RICH — structured markdown content")
 
 
 def cmd_update(store: CoordinateStore, args) -> None:
@@ -91,6 +143,7 @@ def cmd_update(store: CoordinateStore, args) -> None:
     store.update_pin(
         pin_id=args.update,
         content=args.content,
+        content_format=args.content_format if args.content_format != "brief" else None,
         tags=args.tags,
         file_refs=args.file_refs,
         image_refs=args.image_refs,
@@ -601,6 +654,12 @@ def main():
     parser.add_argument(
         "--no-permanent", action="store_true", help="Remove permanent flag from a PiN"
     )
+    parser.add_argument(
+        "--content-format",
+        choices=CONTENT_FORMATS,
+        default="brief",
+        help="Content format: brief (one-liner, default) or rich (structured markdown)",
+    )
 
     # Project fields
     parser.add_argument(
@@ -634,9 +693,24 @@ def main():
         action="store_true",
         help="With --validate, remove dead non-permanent PiNs (use with caution)",
     )
+    parser.add_argument(
+        "--json-stdin",
+        action="store_true",
+        help="Read JSON payload from stdin (used by MCP server to avoid shell escaping)",
+    )
 
     args = parser.parse_args()
     store = CoordinateStore(_DB_PATH)
+
+    # JSON stdin mode — used by MCP server to avoid shell escaping issues
+    if args.json_stdin:
+        try:
+            data = json.load(sys.stdin)
+        except json.JSONDecodeError as e:
+            print(f"ERROR: Invalid JSON on stdin: {e}")
+            sys.exit(1)
+        cmd_json_stdin(store, data)
+        return
 
     if args.add:
         cmd_add(store, args)

@@ -1,0 +1,44 @@
+{
+  "name": "session_reasoning",
+  "layer": "session",
+  "enabled": true,
+  "dual_mode": {
+    "simple": {
+      "style": "minimal",
+      "history_aware": true,
+      "completion_gate_strength": "strong"
+    },
+    "complex": {
+      "style": "coherent_guidance",
+      "history_aware": true,
+      "completion_gate_strength": "moderate"
+    }
+  },
+  "rules_by_confidence": {
+    "high": "IF system confidence > 0.5 → proceed confidently. Trust your edits and decisions.",
+    "medium": "IF system confidence 0.3-0.5 → cautious progress. Verify changes before recording.",
+    "low": "IF system confidence < 0.3 → verify everything. Search PiNs for past decisions."
+  },
+  "rules_by_topology": {
+    "core_dominant": "IF core > 50% → strong home base. Trust your knowledge.",
+    "exploration_dominant": "IF exploration > 50% → still exploring. Don't re-explore.",
+    "orbit_dominant": "IF orbit > 50% → many connected but unedited files. Read carefully.",
+    "unknown_dominant": "IF unknown > 50% → early session. Navigate first."
+  },
+  "rules_by_pins": {
+    "many_decisions": "IF decision pins > 10 → rich history. Search PiNs before deciding.",
+    "few_decisions": "IF decision pins < 5 → limited history. Create PiNs for significant decisions.",
+    "recent_warnings": "IF active warnings > 0 → heed warnings from past sessions."
+  },
+  "history_context": {
+    "short_term_limit": 5,
+    "long_term_trust_threshold": 10
+  },
+  "anti_patterns": [
+    "Re-reading CORE or EXPLORATION files. If topology says you've edited it, trust your edits.",
+    "Exploring files you've already explored. If exploration > 0, don't re-explore.",
+    "Making decisions without checking past decisions. Always pin_search before deciding.",
+    "Proceeding confidently when confidence is low. Low confidence means verify more.",
+    "Ignoring gradient warnings. They mark known pitfalls from past sessions."
+  ]
+}

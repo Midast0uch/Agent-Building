@@ -1,0 +1,124 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-04-20T07:31:32.228755",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 54073,
+  "total_output_tokens": 2934,
+  "total_reasoning_tokens": 0,
+  "turns": 14,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"search_products\" bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '195,230p' bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "def search_products(self, query: str, category: str | None = None) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        return results",
+        "new_text": "def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category and sorted.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n\n        # Sort results\n        if sort_by == 'name':\n            results.sort(key=lambda p: p.name.lower(), reverse=descending)\n        elif sort_by == 'price':\n            results.sort(key=lambda p: p.price, reverse=descending)\n        elif sort_by == 'relevance':\n            # Keep original order (by relevance) - already matches query\n            pass\n\n        return results"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -m py_compile bootstrap/target_large.py && echo \"Syntax OK\""
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import Product, Inventory\n\n# Create inventory\ninv = Inventory()\ninv.add_product(Product('P1', 'Apple', 'fruit', 1.50, 'fruit'))\ninv.add_product(Product('P2', 'Banana', 'yellow fruit', 0.75, 'fruit'))\ninv.add_product(Product('P3', 'Orange', 'citrus fruit', 2.00, 'fruit'))\n\n# Test 1: backward compatibility (old signature)\nresults = inv.search_products('fruit', 'fruit')\nprint('Test 1 - Old signature:', [p.name for p in results])\n\n# Test 2: new sort by name ASC\nresults = inv.search_products('fruit', 'fruit', sort_by='name')\nprint('Test 2 - sort by name ASC:', [p.name for p in results])\n\n# Test 3: new sort by name DESC\nresults = inv.search_products('fruit', 'fruit', sort_by='name', descending=True)\nprint('Test 3 - sort by name DESC:', [p.name for p in results])\n\n# Test 4: sort by price ASC\nresults = inv.search_products('fruit', 'fruit', sort_by='price')\nprint('Test 4 - sort by price ASC:', [p.name for p in results])\n\n# Test 5: sort by price DESC\nresults = inv.search_products('fruit', 'fruit', sort_by='price', descending=True)\nprint('Test 5 - sort by price DESC:', [p.name for p in results])\n\n# Test 6: default (relevance) - same as old\nresults = inv.search_products('fruit', 'fruit', sort_by='relevance')\nprint('Test 6 - sort by relevance:', [p.name for p in results])\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"^class.*:\" bootstrap/target_large.py | head -10"
+      },
+      "turn": 8
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import Product, Store\n\n# Create store\nstore = Store()\nstore.add_product(Product('P1', 'Apple', 'fruit', 1.50, 'fruit'))\nstore.add_product(Product('P2', 'Banana', 'yellow fruit', 0.75, 'fruit'))\nstore.add_product(Product('P3', 'Orange', 'citrus fruit', 2.00, 'fruit'))\n\n# Test 1: backward compatibility (old signature)\nresults = store.search_products('fruit', 'fruit')\nprint('Test 1 - Old signature:', [p.name for p in results])\n\n# Test 2: new sort by name ASC\nresults = store.search_products('fruit', 'fruit', sort_by='name')\nprint('Test 2 - sort by name ASC:', [p.name for p in results])\n\n# Test 3: new sort by name DESC\nresults = store.search_products('fruit', 'fruit', sort_by='name', descending=True)\nprint('Test 3 - sort by name DESC:', [p.name for p in results])\n\n# Test 4: sort by price ASC\nresults = store.search_products('fruit', 'fruit', sort_by='price')\nprint('Test 4 - sort by price ASC:', [p.name for p in results])\n\n# Test 5: sort by price DESC\nresults = store.search_products('fruit', 'fruit', sort_by='price', descending=True)\nprint('Test 5 - sort by price DESC:', [p.name for p in results])\n\n# Test 6: default (relevance) - same as old\nresults = store.search_products('fruit', 'fruit', sort_by='relevance')\nprint('Test 6 - sort by relevance:', [p.name for p in results])\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def add_product\" bootstrap/target_large.py"
+      },
+      "turn": 10
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import Product, Store\n\n# Create store\nstore = Store()\nstore.add_product('Apple', 'fruit', 1.50, 'fruit')\nstore.add_product('Banana', 'yellow fruit', 0.75, 'fruit')\nstore.add_product('Orange', 'citrus fruit', 2.00, 'fruit')\n\n# Test 1: backward compatibility (old signature)\nresults = store.search_products('fruit', 'fruit')\nprint('Test 1 - Old signature:', [p.name for p in results])\n\n# Test 2: new sort by name ASC\nresults = store.search_products('fruit', 'fruit', sort_by='name')\nprint('Test 2 - sort by name ASC:', [p.name for p in results])\n\n# Test 3: new sort by name DESC\nresults = store.search_products('fruit', 'fruit', sort_by='name', descending=True)\nprint('Test 3 - sort by name DESC:', [p.name for p in results])\n\n# Test 4: sort by price ASC\nresults = store.search_products('fruit', 'fruit', sort_by='price')\nprint('Test 4 - sort by price ASC:', [p.name for p in results])\n\n# Test 5: sort by price DESC\nresults = store.search_products('fruit', 'fruit', sort_by='price', descending=True)\nprint('Test 5 - sort by price DESC:', [p.name for p in results])\n\n# Test 6: default (relevance) - same as old\nresults = store.search_products('fruit', 'fruit', sort_by='relevance')\nprint('Test 6 - sort by relevance:', [p.name for p in results])\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 11
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "description": "Refactored search_products to add sort_by and descending parameters with sorting by name, price, or relevance"
+      },
+      "turn": 12
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "result": "pass",
+        "description": "Verified backward compatibility and new sorting functionality: old signature works, sort_by name/price/relevance all work correctly"
+      },
+      "turn": 13
+    }
+  ],
+  "quality_syntax": true,
+  "quality_functional": false,
+  "quality_backward_compat": true,
+  "quality_details": "Functional test failed:  ",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

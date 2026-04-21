@@ -1,0 +1,47 @@
+{
+  "name": "navigate_reasoning",
+  "layer": "navigate",
+  "enabled": true,
+  "dual_mode": {
+    "simple": {
+      "style": "minimal",
+      "decision_surfacing": false,
+      "completion_gate": true,
+      "completion_gate_strength": "strong"
+    },
+    "complex": {
+      "style": "coherent_guidance",
+      "decision_surfacing": true,
+      "completion_gate": true,
+      "completion_gate_strength": "moderate"
+    }
+  },
+  "escalation_triggers": {
+    "to_smart_events": [
+      "fail_count > 0 in file history (current session only)",
+      "EVOLUTION topology (confidence falling)",
+      "active gradient warnings present",
+      "region_failures on pheromone-connected neighbors"
+    ]
+  },
+  "rules_by_topology": {
+    "CORE": "You have edited this file multiple times. Trust your knowledge — proceed with edit without re-reading.",
+    "EXPLORATION": "You've touched this file before. Trust your edits — proceed with edit.",
+    "ACQUISITION": "You're learning this file. Read once carefully, then edit.",
+    "EVOLUTION": "⚠️ This file is being refactored (confidence falling). Be careful — verify changes thoroughly.",
+    "ORBIT": "This file is connected to your core files. Read carefully before editing.",
+    "UNKNOWN": "First interaction with this file. Navigate first, then read once, then edit."
+  },
+  "rules_by_pheromone": {
+    "strong_route": "IF route weight > 1.0 → strong co-edit relationship. This file is likely relevant.",
+    "weak_route": "IF route weight 0.5-1.0 → moderate connection. May be relevant.",
+    "no_route": "IF no routes → uncharted territory. Proceed carefully."
+  },
+  "gradient_warning_rule": "IF gradient_warnings present → heed them. More prominent for complex tasks.",
+  "thread_aware": true,
+  "anti_patterns": [
+    "Re-reading CORE or EXPLORATION files. If topology says you've edited it, trust your edits.",
+    "Exploring files you've already explored. If exploration > 0, don't re-explore.",
+    "Ignoring gradient warnings. They mark known pitfalls from past sessions."
+  ]
+}

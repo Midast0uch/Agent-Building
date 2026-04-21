@@ -1,0 +1,68 @@
+{
+  "task_id": "X",
+  "task_name": "Fix broken search_products (bug-fix with coordinate events)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "smart",
+  "timestamp": "2026-04-20T09:03:06.289864",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 22543,
+  "total_output_tokens": 1541,
+  "total_reasoning_tokens": 0,
+  "turns": 6,
+  "tool_calls": [
+    {
+      "name": "get_session",
+      "args": {},
+      "turn": 1
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "search_products target_large sorting"
+      },
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def search_products\" bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '197,250p' bootstrap/target_large.py"
+      },
+      "turn": 5
+    }
+  ],
+  "quality_syntax": true,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "Functional test failed:  Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nTypeError: Store.search_products() got an unexpected keyword argument 'descending'\n",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

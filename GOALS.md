@@ -89,14 +89,69 @@ The agent thinks WITH the DB because context appears when relevant, not because 
 
 ---
 
-## Phase 4: Production Sync
+## Phase 4: Protocol Standardization & API Service (NEW PRIORITY)
 
-Once NBL and Immortus are proven in this master folder:
+**Goal:** Simplify everything into a clean protocol spec, then expose it as a reusable API/service anyone can integrate.
+
+### Phase 4a: SDK Extraction ✅ COMPLETE
+**SDK Location:** `/mnt/c/Users/midas/mcm-sdk/`
+
+- [x] Extract NBL encoding into `mcm/protocols/nbl.py` (separate module)
+- [x] Restructure as proper Python package (`mcm/` with 7 protocols)
+- [x] Create unified `mcm` CLI command (replaces 4 separate scripts)
+- [x] Remove duplicate suggested_next/event mappings (single source: 7 action JSONs)
+- [x] Reduce plugin hooks from 7 to 5 (merge permission + messages.transform)
+- [x] MCP server rewritten as thin Python adapter (`mcm/mcp.py` ~150 lines)
+- [x] All protocol logic in compiled-ready Python modules
+- [x] 78 tests, all passing
+- [x] License validation with tier gating (free/trial/early_supporter/pro/yearly)
+- [x] Early supporter: 3 months free (changed from 6)
+
+### Phase 4b: Protocol Spec ✅ COMPLETE
+- [x] NBL spec implemented (30-number vector encoding/decoding)
+- [x] Chain protocol spec implemented (coords_from → coords_to transitions)
+- [x] Topology protocol spec implemented (file classification system)
+- [x] PiN protocol spec implemented (knowledge node format)
+- [x] Protocol test suite (`tests/test_sdk.py` — 78 tests)
+- [x] `MCM_SIMPLIFICATION_PLAN.md` created with full roadmap
+- [x] `AUDIT.md` — 96.4% method coverage verification
+
+### Phase 4c: Cross-Platform Support ✅ COMPLETE
+- [x] MCP server (`mcm-mcp`) — works with Claude Desktop, Cursor, any MCP client
+- [x] OpenCode plugin (`mcm-plugin/`) — auto-recording via hooks
+- [x] Shell integration strategy documented (bash/zsh preexec hooks)
+- [x] Git hooks strategy documented (post-commit, post-checkout)
+- [x] Test runner plugins strategy (pytest, jest)
+- [x] `README.md` — user guide with terminal comparison table
+- [x] `DEVELOPER.md` — build, Cython, distribution guide
+
+### Phase 4d: Distribution (NEXT)
+- [ ] Cython compilation + platform wheel builds
+- [ ] Publish compiled wheels to PyPI (no source distribution)
+- [ ] Set up license key server (offline signature validation)
+- [ ] Landing page + Stripe payment processing
+- [ ] Demo video: "Your AI agent remembers everything"
+
+**Target metrics:**
+| Metric | Current | Target |
+|---|---|---|
+| Total LOC | ~7,500 (monolith) | ~4,000 (7 protocols) + ~500 (adapters) |
+| Files to understand | 18+ | 19 (7 protocols + 1 models + 7 actions + 4 core) |
+| Shell subprocess calls | 1-3 per tool | 0 (direct API) or 1 (thin CLI) |
+| Duplicate definitions | 3x suggested_next | 1x (action JSONs) |
+| Time to integrate | Copy files, configure | `pip install mcm-sdk` + 1 config line |
+
+---
+
+## Phase 5: Production Sync
+
+Once NBL, Immortus, and the MCM API are proven in this master folder:
 
 - [ ] Sync proven NBL changes to managed project folders
 - [ ] Sync proven Immortus changes to managed project folders
 - [ ] Propagate to final-tower and Ember
 - [ ] Verify all projects work with upgraded bootstrap
+- [ ] Migrate managed projects to use MCM API service
 
 ---
 

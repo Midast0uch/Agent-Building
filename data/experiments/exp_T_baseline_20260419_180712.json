@@ -1,0 +1,94 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "off",
+  "timestamp": "2026-04-19T18:06:55.472270",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 32643,
+  "total_output_tokens": 2002,
+  "total_reasoning_tokens": 0,
+  "turns": 10,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"search_products\" bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '195,220p' bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "def search_products(self, query: str, category: str | None = None) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        return results",
+        "new_text": "def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category and sorted.\n        \n        Args:\n            query: Text to search for in product name, description, and tags.\n            category: Optional category filter.\n            sort_by: Sort by 'relevance', 'name', or 'price'. Default is 'relevance'.\n            descending: If True, sort in descending order. Default is False.\n        \"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        \n        # Sort results\n        if sort_by == 'name':\n            results.sort(key=lambda p: p.name.lower(), reverse=descending)\n        elif sort_by == 'price':\n            results.sort(key=lambda p: p.price, reverse=descending)\n        elif sort_by == 'relevance':\n            # Keep original order (relevance = original insertion order)\n            if descending:\n                results.reverse()\n        \n        return results"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"import ast; ast.parse(open('bootstrap/target_large.py').read())\" && echo \"Syntax OK\""
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import ECommerceBackend\n\n# Create a test instance\nec = ECommerceBackend()\n\n# Add test products\nec._products['P1'] = type('Product', (), {\n    'product_id': 'P1', 'name': 'Apple', 'description': 'fruit', 'price': 1.5, 'category': 'food', 'tags': [], 'is_available': True, 'matches_query': lambda self, q: q in 'apple'\n})()\nec._products['P2'] = type('Product', (), {\n    'product_id': 'P2', 'name': 'Banana', 'description': 'fruit', 'price': 0.5, 'category': 'food', 'tags': [], 'is_available': True, 'matches_query': lambda self, q: q in 'fruit'\n})()\nec._products['P3'] = type('Product', (), {\n    'product_id': 'P3', 'name': 'Carrot', 'description': 'vegetable', 'price': 1.0, 'category': 'food', 'tags': [], 'is_available': True, 'matches_query': lambda self, q: q in 'carrot'\n})()\n\n# Test backward compatibility: search without sort_by\nresults = ec.search_products('fruit')\nprint(f'Basic search (backward compatible): {[p.name for p in results]}')\n\n# Test sorting by name\nresults = ec.search_products('fruit', sort_by='name')\nprint(f'Sort by name: {[p.name for p in results]}')\n\n# Test sorting by price descending\nresults = ec.search_products('fruit', sort_by='price', descending=True)\nprint(f'Sort by price desc: {[p.name for p in results]}')\nprint(f'Prices: {[p.price for p in results]}')\n\n# Test sorting by name descending\nresults = ec.search_products('fruit', sort_by='name', descending=True)\nprint(f'Sort by name desc: {[p.name for p in results]}')\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"^class \" bootstrap/target_large.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import Store\n\n# Create a test instance\nstore = Store(store_id='S1', name='Test Store')\n\n# Add test products directly via the internal dict\nstore._products['P1'] = type('Product', (), {\n    'product_id': 'P1', 'name': 'Apple', 'description': 'fruit', 'price': 1.5, 'category': 'food', 'tags': [], 'is_available': True, 'matches_query': lambda self, q: q in 'apple'\n})()\nstore._products['P2'] = type('Product', (), {\n    'product_id': 'P2', 'name': 'Banana', 'description': 'fruit', 'price': 0.5, 'category': 'food', 'tags': [], 'is_available': True, 'matches_query': lambda self, q: q in 'fruit'\n})()\nstore._products['P3'] = type('Product', (), {\n    'product_id': 'P3', 'name': 'Carrot', 'description': 'vegetable', 'price': 1.0, 'category': 'food', 'tags': [], 'is_available': True, 'matches_query': lambda self, q: q in 'carrot'\n})()\n\n# Test backward compatibility: search without sort_by\nresults = store.search_products('fruit')\nprint(f'Basic search (backward compatible): {[p.name for p in results]}')\n\n# Test sorting by name\nresults = store.search_products('fruit', sort_by='name')\nprint(f'Sort by name: {[p.name for p in results]}')\n\n# Test sorting by price descending\nresults = store.search_products('fruit', sort_by='price', descending=True)\nprint(f'Sort by price desc: {[p.name for p in results]}')\nprint(f'Prices: {[p.price for p in results]}')\n\n# Test sorting by name descending\nresults = store.search_products('fruit', sort_by='name', descending=True)\nprint(f'Sort by name desc: {[p.name for p in results]}')\n\n# Test with category filter\nresults = store.search_products('fruit', category='food', sort_by='price')\nprint(f'With category filter: {[p.name for p in results]}')\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '108,130p' bootstrap/target_large.py"
+      },
+      "turn": 10
+    }
+  ]
+}

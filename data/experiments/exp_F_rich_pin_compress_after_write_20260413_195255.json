@@ -1,0 +1,98 @@
+{
+  "task_id": "F",
+  "task_name": "Rich PiN + compress-after-write (session-scoped)",
+  "param_name": "rich_pin_compress_after_write",
+  "param_value": "v1",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:52:38.380739",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 47441,
+  "total_output_tokens": 1246,
+  "total_reasoning_tokens": 0,
+  "turns": 12,
+  "tool_calls": [
+    {
+      "name": "get_session",
+      "args": {
+        "compact": false
+      },
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "wc -l bootstrap/session_start.py bootstrap/pin.py bootstrap/kyudo.py"
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"^def \\|^class \" bootstrap/session_start.py bootstrap/pin.py bootstrap/kyudo.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '47,241p' bootstrap/kyudo.py"
+      },
+      "turn": 10
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '100,241p' bootstrap/kyudo.py"
+      },
+      "turn": 11
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "all",
+  "timestamp": "2026-04-20T07:06:55.275035",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 48773,
+  "total_output_tokens": 2689,
+  "total_reasoning_tokens": 0,
+  "turns": 13,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"def search_products\" bootstrap/target_large.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "sed -n '195,230p' bootstrap/target_large.py"
+      },
+      "turn": 4
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "def search_products(self, query: str, category: str | None = None) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        return results",
+        "new_text": "def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\n        \n        Args:\n            query: Text to search for in product name, description, or tags.\n            category: Optional category to filter by.\n            sort_by: Sort results by 'relevance', 'name', or 'price'. Default is 'relevance'.\n            descending: If True, sort in descending order. Default is False.\n        \"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        \n        # Sort results based on sort_by parameter\n        if sort_by == 'name':\n            results.sort(key=lambda p: p.name.lower(), reverse=descending)\n        elif sort_by == 'price':\n            results.sort(key=lambda p: p.price, reverse=descending)\n        elif sort_by == 'relevance':\n            # Keep original order (most relevant first), optionally reverse for descending\n            if descending:\n                results.reverse()\n        # Default case: keep relevance order\n        \n        return results"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"import ast; ast.parse(open('bootstrap/target_large.py').read())\" && echo \"Syntax OK\""
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import StoreBackend\n\n# Create a store and add some products\nstore = StoreBackend()\nstore.add_product('P1', 'Widget', 'A useful widget', 10.99, 'electronics')\nstore.add_product('P2', 'Gadget', 'An advanced gadget', 25.99, 'electronics')\nstore.add_product('P3', 'Widget Pro', 'Premium widget', 15.99, 'electronics')\n\n# Test backward compatibility: call without sort_by\nresults = store.search_products('widget')  # Old signature\nprint('Old signature (query only):', [p.name for p in results])\n\nresults = store.search_products('widget', 'electronics')  # Old signature with category\nprint('Old signature (query, category):', [p.name for p in results])\n\n# Test new parameters\nresults = store.search_products('widget', sort_by='name')\nprint('Sort by name:', [p.name for p in results])\n\nresults = store.search_products('widget', sort_by='price', descending=True)\nprint('Sort by price descending:', [p.name for p in results])\n\nresults = store.search_products('widget', sort_by='relevance', descending=True)\nprint('Sort by relevance descending:', [p.name for p in results])\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -n \"^class \" bootstrap/target_large.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import Store\n\n# Create a store and add some products\nstore = Store()\nstore.add_product('P1', 'Widget', 'A useful widget', 10.99, 'electronics')\nstore.add_product('P2', 'Gadget', 'An advanced gadget', 25.99, 'electronics')\nstore.add_product('P3', 'Widget Pro', 'Premium widget', 15.99, 'electronics')\n\n# Test backward compatibility: call without sort_by\nresults = store.search_products('widget')  # Old signature\nprint('Old signature (query only):', [p.name for p in results])\n\nresults = store.search_products('widget', 'electronics')  # Old signature with category\nprint('Old signature (query, category):', [p.name for p in results])\n\n# Test new parameters\nresults = store.search_products('widget', sort_by='name')\nprint('Sort by name:', [p.name for p in results])\n\nresults = store.search_products('widget', sort_by='price', descending=True)\nprint('Sort by price descending:', [p.name for p in results])\n\nresults = store.search_products('widget', sort_by='relevance', descending=True)\nprint('Sort by relevance descending:', [p.name for p in results])\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_large import Store, Product\n\n# Create a store and manually add products\nstore = Store()\nstore._products['P1'] = Product('P1', 'Widget', 'A useful widget', 10.99, 'electronics')\nstore._products['P2'] = Product('P2', 'Gadget', 'An advanced gadget', 25.99, 'electronics')\nstore._products['P3'] = Product('P3', 'Widget Pro', 'Premium widget', 15.99, 'electronics')\n\n# Test backward compatibility: call without sort_by\nresults = store.search_products('widget')  # Old signature\nprint('Old signature (query only):', [p.name for p in results])\n\nresults = store.search_products('widget', 'electronics')  # Old signature with category\nprint('Old signature (query, category):', [p.name for p in results])\n\n# Test new parameters\nresults = store.search_products('widget', sort_by='name')\nprint('Sort by name:', [p.name for p in results])\n\nresults = store.search_products('widget', sort_by='price', descending=True)\nprint('Sort by price descending:', [p.name for p in results])\n\nresults = store.search_products('widget', sort_by='relevance', descending=True)\nprint('Sort by relevance descending:', [p.name for p in results])\n\nprint('All tests passed!')\n\""
+      },
+      "turn": 10
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "description": "Refactor search_products to add sort_by and descending parameters"
+      },
+      "turn": 11
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "result": "pass",
+        "description": "Test backward compatibility and sorting by name, price, relevance"
+      },
+      "turn": 12
+    }
+  ],
+  "quality_syntax": true,
+  "quality_functional": false,
+  "quality_backward_compat": true,
+  "quality_details": "Functional test failed:  "
+}

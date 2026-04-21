@@ -1,0 +1,15 @@
+{
+  "name": "nbl_expansion",
+  "layer": "nbl",
+  "enabled": true,
+  "encoding": {
+    "edit_trust": {"scale": 1000, "source": "max(core_count, exploration_count) / total_files"},
+    "explore_guidance": {"scale": 1000, "source": "1.0 - (exploration_count / total_files)"},
+    "confidence_level": {"scale": 1000, "source": "system_confidence"}
+  },
+  "mode_overrides": {
+    "smart": {"enabled": true},
+    "smart_events": {"enabled": true},
+    "off": {"enabled": false}
+  }
+}

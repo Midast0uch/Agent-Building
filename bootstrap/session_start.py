@@ -23,6 +23,9 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)
 from coordinates import CoordinateStore
 
+# Reasoning engine — only imported when reasoning is enabled
+_reasoning_engine = None
+
 # Database lives at data/databases/coordinates.db relative to workspace root
 DATABASE_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db")
 os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
@@ -142,7 +145,7 @@ def flush_session_cache(store: CoordinateStore):
         log(f"Failed to remove session cache after flush: {str(e)}")
 
 
-def generate_nbl(state: Dict[str, Any]) -> str:
+def generate_nbl(state: Dict[str, Any], include_reasoning: bool = False) -> str:
     """Encode system state into NBL numeric format (baked-in)
 
     Each vector spec is (section_key, [(field, scale), ...]).
@@ -151,6 +154,10 @@ def generate_nbl(state: Dict[str, Any]) -> str:
     Error handling: gracefully handles None/missing state sections,
     non-numeric field values, and unexpected exceptions by falling back
     to zeros rather than crashing the NBL encoder.
+
+    When include_reasoning=True, appends a reasoning_flags vector derived from
+    topology and confidence state. This is controlled by the nbl_expansion
+    feature flag in behavior_primitives.json.
     """
     # Declarative vector specification: (section, [(field, scale), ...])
     VECTOR_SPEC = [
@@ -169,6 +176,13 @@ def generate_nbl(state: Dict[str, Any]) -> str:
         # chain_has_active_write = 1 if there's an in-progress write, 0 otherwise
         # chain_thread_hash = last 3 digits of thread_id hash for identification
         ("chain", [("entries", 1), ("has_active_write", 1), ("thread_hash", 1)]),
+    ]
+
+    # Layer A: Reasoning flags — derived from topology/confidence state
+    # Controlled by nbl_expansion feature flag in behavior_primitives.json
+    # When enabled, appends 3 values: edit_trust, explore_guidance, confidence_level
+    REASONING_SPEC = [
+        ("reasoning", [("edit_trust", 1000), ("explore_guidance", 1000), ("confidence_level", 1000)]),
     ]
 
     vectors = []
@@ -198,6 +212,57 @@ def generate_nbl(state: Dict[str, Any]) -> str:
         except Exception as e:
             log(f"NBL encoding error in section '{section}': {e}, using zeros")
             vectors.append(_encode_3digit(0, 0, 0))
+
+    # Layer A: Append reasoning flags if feature flag is enabled
+    if include_reasoning:
+        try:
+            topo = state.get("topology", {})
+            conf = state.get("confidence", {})
+            total_files = max(sum(topo.values()), 1)  # avoid division by zero
+
+            # edit_trust: how much to trust existing edits
+            # 1.0 = all files are CORE/EXPLORATION, trust fully
+            # 0.0 = all UNKNOWN, read carefully
+            core_count = topo.get("core", 0)
+            exploration_count = topo.get("exploration", 0)
+            edit_trust = min(max((core_count + exploration_count) / total_files, 0.0), 1.0)
+
+            # explore_guidance: how much exploration is needed
+            # 1.0 = no files explored yet, explore first
+            # 0.0 = all files explored, don't re-explore
+            explore_guidance = min(max(1.0 - (exploration_count / total_files), 0.0), 1.0)
+
+            # confidence_level: overall system confidence
+            system_conf = conf.get("system", 0.1)
+            confidence_level = min(max(system_conf, 0.0), 1.0)
+
+            reasoning_state = {
+                "reasoning": {
+                    "edit_trust": edit_trust,
+                    "explore_guidance": explore_guidance,
+                    "confidence_level": confidence_level,
+                }
+            }
+
+            for section, fields in REASONING_SPEC:
+                try:
+                    section_data = reasoning_state.get(section, {})
+                    values = []
+                    for field, scale in fields:
+                        raw_val = section_data.get(field, 0)
+                        if raw_val is None:
+                            raw_val = 0
+                        try:
+                            numeric_val = float(raw_val) * scale
+                        except (ValueError, TypeError):
+                            numeric_val = 0
+                        values.append(numeric_val)
+                    vectors.append(_encode_3digit(*values))
+                except Exception as e:
+                    log(f"NBL reasoning encoding error: {e}, using zeros")
+                    vectors.append(_encode_3digit(0, 0, 0))
+        except Exception as e:
+            log(f"NBL reasoning computation error: {e}, skipping reasoning vector")
 
     # Flatten all vectors into a single list
     flat = []
@@ -246,6 +311,14 @@ def main() -> int:
     )
     parser.add_argument(
         "--nbl", action="store_true", help="Output only NBL numeric representation"
+    )
+    parser.add_argument(
+        "--reasoning", action="store_true", help="Include reasoning flags in NBL output (Layer A feature flag)"
+    )
+    parser.add_argument(
+        "--reasoning-mode", type=str, default="",
+        choices=["off", "smart", "smart_events", "quality"],
+        help="Override reasoning mode from behavior_primitives.json",
     )
     parser.add_argument(
         "--objective", type=str, default="", help="Session objective for session_start"
@@ -354,6 +427,34 @@ def main() -> int:
     # Initialize CoordinateStore with consistent path
     store = CoordinateStore(DATABASE_PATH)
 
+    # Initialize reasoning engine if enabled in behavior_primitives.json
+    reasoning_enabled = False
+    reasoning_mode = "smart"  # default
+    try:
+        bp_path = os.path.join(script_dir, "mcm_protocol", "behavior_primitives.json")
+        if os.path.exists(bp_path):
+            with open(bp_path, "r") as f:
+                bp = json.load(f)
+            reasoning_enabled = bp.get("reasoning", {}).get("enabled", False)
+            reasoning_mode = bp.get("reasoning", {}).get("reasoning_mode", "smart")
+    except Exception:
+        pass  # Best-effort config loading
+
+    # CLI override for reasoning mode
+    if args.reasoning_mode:
+        reasoning_mode = args.reasoning_mode
+        reasoning_enabled = True  # Explicit mode request enables reasoning
+
+    # Create reasoning engine if enabled
+    _reasoning_engine = None
+    if reasoning_enabled:
+        try:
+            from reasoning import ReasoningEngine
+            _reasoning_engine = ReasoningEngine(store, mode=reasoning_mode)
+        except Exception as e:
+            log(f"Reasoning engine initialization failed: {e}")
+            _reasoning_engine = None
+
     # Run KYUDO before any operation
     kyudo_code, kyudo_msg = run_kyudo()
     if kyudo_code == 2:  # CRITICAL
@@ -422,8 +523,22 @@ def main() -> int:
     except Exception:
         pass  # Chain data is best-effort, never block session start
 
-    # Generate NBL output
-    nbl_output = generate_nbl(state)
+    # Generate NBL output (Layer A: include reasoning flags if feature flag enabled)
+    include_reasoning = args.reasoning
+    # Check behavior_primitives.json for the feature flag, or use reasoning engine
+    if not include_reasoning:
+        if _reasoning_engine and _reasoning_engine.modules.get("nbl_expansion"):
+            include_reasoning = True
+        else:
+            try:
+                bp_path = os.path.join(script_dir, "mcm_protocol", "behavior_primitives.json")
+                if os.path.exists(bp_path):
+                    with open(bp_path, "r") as f:
+                        bp = json.load(f)
+                    include_reasoning = bp.get("reasoning", {}).get("injection_layers", {}).get("nbl_expansion", {}).get("enabled", False)
+            except Exception:
+                pass
+    nbl_output = generate_nbl(state, include_reasoning=include_reasoning)
 
     # NBL-only mode
     if args.mode == "nbl" or args.nbl:
@@ -476,9 +591,10 @@ def main() -> int:
             "kyudo_status": "healthy" if kyudo_code == 0 else "degraded",
             "session_id": session_id,
             "state": compact_state,
-            "nbl": generate_nbl(state),
+            "nbl": generate_nbl(state, include_reasoning=include_reasoning),
             "mycelium": state.get("mycelium_header", ""),
             "chain": chain_data,
+            "reasoning_mode": _reasoning_engine.active_mode if _reasoning_engine else reasoning_mode,
         }
         print(json.dumps(output, indent=2))
         return 0
@@ -488,6 +604,46 @@ def main() -> int:
     permanent = [l for l in all_landmarks if l.get("is_permanent")]
     active_warnings = state.get("active_warnings", [])
 
+    # Compute reasoning data for Layer C (session enrichment)
+    # This is always computed and included in the output; the MCP server
+    # decides whether to inject it into the response based on the feature flag
+    topo = state.get("topology", {})
+    conf = state.get("confidence", {})
+    total_files = max(sum(topo.values()), 1)
+    core_count = topo.get("core", 0)
+    exploration_count = topo.get("exploration", 0)
+    system_conf = conf.get("system", 0.1)
+    edit_trust = min(max((core_count + exploration_count) / total_files, 0.0), 1.0)
+    explore_guidance = min(max(1.0 - (exploration_count / total_files), 0.0), 1.0)
+    confidence_level = min(max(system_conf, 0.0), 1.0)
+
+    reasoning_data = {
+        "edit_trust": round(edit_trust, 3),
+        "explore_guidance": round(explore_guidance, 3),
+        "confidence_level": round(confidence_level, 3),
+        "topology": topo,
+        "confidence": conf,
+        "total_files": total_files,
+        "core_count": core_count,
+        "exploration_count": exploration_count,
+        "pin_decision_count": state.get("pins", {}).get("decision", 0),
+        "active_warning_count": len(active_warnings),
+    }
+
+    # Inject reasoning text if engine is active
+    reasoning_text = None
+    reasoning_mode_active = reasoning_mode  # default from config
+    if _reasoning_engine:
+        # Check de-escalation first (between tasks)
+        _reasoning_engine.check_de_escalation()
+        # Check task-based escalation (from objective)
+        if args.objective:
+            task_context = _reasoning_engine._build_context(objective=args.objective)
+            _reasoning_engine.check_escalation(task_context)
+        # Inject session reasoning
+        reasoning_text = _reasoning_engine.inject_session_reasoning()
+        reasoning_mode_active = _reasoning_engine.active_mode
+
     output = {
         "mode": "full",
         "kyudo_status": "healthy" if kyudo_code == 0 else "degraded",
@@ -496,6 +652,11 @@ def main() -> int:
         "mycelium": state.get("mycelium_header", ""),
         "nbl": nbl_output,
         "chain": chain_data,
+        "reasoning": {
+            "data": reasoning_data,
+            "text": reasoning_text,
+            "mode": reasoning_mode_active,
+        },
         "state": {
             "session_count": state.get("session_count", 0),
             "permanent_landmarks": len(permanent),

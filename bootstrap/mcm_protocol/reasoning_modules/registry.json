@@ -1,0 +1,60 @@
+{
+  "version": "1.0",
+  "default_mode": "smart",
+  "modules_path": "bootstrap/mcm_protocol/reasoning_modules/",
+  "modes": {
+    "off": {
+      "description": "No reasoning injection. Raw data only.",
+      "modules": {}
+    },
+    "smart": {
+      "description": "Dual-mode reasoning: minimal for simple tasks, adaptive for complex. Best efficiency.",
+      "modules": {
+        "nbl_expansion": {"enabled": true},
+        "navigate_reasoning": {"enabled": true, "dual_mode": true},
+        "session_reasoning": {"enabled": true, "dual_mode": true},
+        "task_reasoning": {"enabled": true},
+        "event_reasoning": {"enabled": false}
+      },
+      "source": "Session 6: avg 11.8 turns, 44K tokens, 100% completion"
+    },
+    "smart_events": {
+      "description": "Smart + coordinate event trail. Best correctness for bug-fix/refactor.",
+      "modules": {
+        "nbl_expansion": {"enabled": true},
+        "navigate_reasoning": {"enabled": true, "dual_mode": true},
+        "session_reasoning": {"enabled": true, "dual_mode": true},
+        "task_reasoning": {"enabled": true},
+        "event_reasoning": {"enabled": true}
+      },
+      "source": "Session 6: 100% functional correctness on bug-fix tasks"
+    },
+    "quality": {
+      "description": "Smart_events + task reasoning for complex tasks. Highest quality, most tokens.",
+      "modules": {
+        "nbl_expansion": {"enabled": true},
+        "navigate_reasoning": {"enabled": true, "dual_mode": true},
+        "session_reasoning": {"enabled": true, "dual_mode": true},
+        "task_reasoning": {"enabled": true, "complex_guidance": true},
+        "event_reasoning": {"enabled": true}
+      },
+      "source": "Session 6: lowest variance (std 1.2 turns), ~9K more tokens than off"
+    }
+  },
+  "escalation": {
+    "from": "smart",
+    "to": "smart_events",
+    "triggers": [
+      "task_reasoning detects escalation keywords (bug, fix, debug, failing)",
+      "navigate_reasoning detects fail_count > 0 in file history (current session only)",
+      "region_failures near target file (pheromone-connected neighbors)",
+      "agent explicitly requests via --reasoning-mode=smart_events"
+    ],
+    "de_escalation": {
+      "trigger": "Last 3 chain entries all completed with no failures",
+      "from": "smart_events",
+      "to": "smart",
+      "note": "De-escalation happens between tasks, not mid-task. New session always resets to smart."
+    }
+  }
+}

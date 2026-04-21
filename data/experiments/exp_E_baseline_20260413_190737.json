@@ -1,0 +1,127 @@
+{
+  "task_id": "E",
+  "task_name": "Build a knowledge summary (compression-forcing task)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "timestamp": "2026-04-13T19:07:14.161920",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 41881,
+  "total_output_tokens": 1783,
+  "total_reasoning_tokens": 0,
+  "turns": 10,
+  "tool_calls": [
+    {
+      "name": "get_session",
+      "args": {},
+      "turn": 1
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/pin.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 3
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "session_start.py: purpose and key functions",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "bootstrap"
+        ],
+        "content": "Main IRIS entry point \u2014 paired read-write system with integrated NBL. Key functions: run_kyudo() executes health gate subprocess, record_session_start() records session in database. Supports CLI modes via arguments: --compact, --gate, --nbl, --objective. Uses CoordinateStore for database operations. Database path: data/databases/coordinates.db"
+      },
+      "turn": 4
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "pin.py: PiN CRUD operations",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "pin"
+        ],
+        "content": "PiN CLI \u2014 Primordial Information Nodes system. Allows anchoring knowledge to memory graph (files, folders, docs, images, decisions, URLs, code fragments). CRUD: --add, --search, --list, --link (graph edges), --bridge (cross-project), --projects. Pin types: decision, doc, image, url, file, fragment. Supports permanent pins and landmark associations."
+      },
+      "turn": 4
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "content": "KYUDO Health Gate \u2014 quorum sensing and reorganization. Provides health checks for IRIS Memory System. Functions: check_database_exists() verifies file readable, check_database_integrity() runs PRAGMA integrity_check, check_required_tables() validates 13-table schema. Logs to data/kyudo.log. Returns exit code and status message.",
+        "pin_type": "decision",
+        "tags": [
+          "mcm",
+          "kyudo"
+        ],
+        "title": "kyudo.py: health gate logic"
+      },
+      "turn": 5
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 6
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "session_start.py"
+      },
+      "turn": 7
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "pin.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "kyudo.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "write_file",
+      "args": {
+        "file": "data/experiments/SUMMARY.md",
+        "content": "# MCM System Knowledge Summary\n\n## 1. bootstrap/session_start.py \u2014 Main Entry Point\nMain IRIS entry point \u2014 paired read-write system with integrated NBL. Key functions:\n- `run_kyudo()` \u2014 executes health gate subprocess\n- `record_session_start()` \u2014 records session in database\n- Supports CLI modes: `--compact`, `--gate`, `--nbl`, `--objective`\n- Uses CoordinateStore for database operations\n- Database path: `data/databases/coordinates.db`\n\n## 2. bootstrap/pin.py \u2014 PiN CRUD Operations\nPiN CLI \u2014 Primordial Information Nodes system for anchoring knowledge to memory graph:\n- **Operations**: `--add`, `--search`, `--list`, `--link`, `--bridge`, `--projects`\n- **Pin types**: decision, doc, image, url, file, fragment\n- **Features**: Graph edges between nodes, cross-project landmark bridging, permanent pins\n- \"Primordial\" connects to Mycelium \u2014 nodes are attachment points for memory crystallization\n\n## 3. bootstrap/kyudo.py \u2014 Health Gate Logic\nKYUDO Health Gate \u2014 quorum sensing and reorganization:\n- **Health checks**:\n  - `check_database_exists()` \u2014 verifies file exists and is readable\n  - `check_database_integrity()` \u2014 runs PRAGMA integrity_check\n  - `check_required_tables()` \u2014 validates 13-table schema\n- **Logging**: Outputs to `data/kyudo.log`\n- Returns exit code and status message for gate pass/fail"
+      },
+      "turn": 9
+    }
+  ]
+}
