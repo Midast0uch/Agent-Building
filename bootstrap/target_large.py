@@ -156,17 +156,6 @@ class Store:
             return [u for u in self._users.values() if u.is_active]
         return list(self._users.values())
 
-    def find_users_by_city(self, city: str) -> list[User]:
-        """Find users by primary address city (case-insensitive)."""
-        if not city:
-            return []
-        city_lower = city.lower()
-        result = []
-        for user in self._users.values():
-            primary = user.get_primary_address()
-            if primary and primary.city.lower() == city_lower:
-                result.append(user)
-        return result
 
     def add_product(self, name: str, description: str, price: float, category: str, tags: list[str] | None = None) -> Product:
         """Create a new product with auto-generated ID."""
