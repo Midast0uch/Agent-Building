@@ -1,6 +1,13 @@
 import sqlite3
+import os
 
-conn = sqlite3.connect("coordinates.db")
+# Resolve the correct DB path — don't rely on cwd
+DB_PATH = (
+    os.environ.get("MCM_DB_PATH")
+    or os.path.join(os.path.dirname(__file__), "data", "databases", "coordinates.db")
+)
+
+conn = sqlite3.connect(DB_PATH)
 cursor = conn.cursor()
 
 # Get recent checkpoints

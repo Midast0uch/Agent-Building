@@ -23,9 +23,32 @@ from typing import List, Optional, Dict, Any, Tuple
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
-COORDINATES_DB = os.path.join(
+_db_path = os.path.join(
     os.path.dirname(__file__), "..", "data", "databases", "coordinates.db"
 )
+_LOCAL_DB = os.path.join(
+    os.path.dirname(__file__), "..", "data", "databases", "coordinates.db.local"
+)
+
+def _resolve_coordinates_db():
+    """Resolve the active coordinates database path.
+    If the WSL junction target is unreachable, use the local backup.
+    Otherwise use the junction path (original).
+    """
+    if os.path.islink(_db_path) or _db_path.lower().endswith('.db'):
+        # Try the original path first (handles WSL junctions gracefully)
+        try:
+            import sqlite3
+            conn = sqlite3.connect(_db_path, timeout=5)
+            conn.close()
+            return _db_path
+        except (sqlite3.OperationalError, OSError):
+            pass
+    if os.path.exists(_LOCAL_DB):
+        return _LOCAL_DB
+    return _db_path
+
+COORDINATES_DB = _resolve_coordinates_db()
 
 # Signals directory — sub-agents write completion events here; orchestrator polls
 SIGNALS_DIR = os.path.join(os.path.dirname(__file__), "signals")
@@ -81,6 +104,25 @@ BOOTSTRAP_SPACES = [
 # ── Schema ─────────────────────────────────────────────────────────────────
 
 SCHEMA = """
+-- Thread-level memory chain: binds session events, file edits, tests into a linked timeline
+-- Used by session_start to inject continuity ("you already did X in this thread")
+CREATE TABLE IF NOT EXISTS memory_chain (
+    entry_id      TEXT PRIMARY KEY,
+    prev_ref      TEXT DEFAULT NULL,
+    thread_id     TEXT NOT NULL,
+    session_id    TEXT DEFAULT NULL,       -- FK → sessions.session_id (weak link for now)
+    session_ts    REAL NOT NULL,
+    coords_from   TEXT DEFAULT NULL,
+    coords_to     TEXT DEFAULT NULL,
+    nbl_outcome   TEXT DEFAULT NULL,
+    result        TEXT NOT NULL,
+    insight       TEXT DEFAULT NULL,
+    landmark_id   TEXT DEFAULT NULL,
+    overlap_count INTEGER DEFAULT 0,
+    distilled     INTEGER DEFAULT 0,
+    created_at    REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS landmarks (
     landmark_id     TEXT PRIMARY KEY,
     name            TEXT NOT NULL,
@@ -163,11 +205,14 @@ CREATE INDEX IF NOT EXISTS idx_sessions_number
 CREATE INDEX IF NOT EXISTS idx_work_items_status
     ON work_items(status, gate);
 
+
 -- Every file change, test run, note made by any agent
 -- score: signal quality 0.0–1.0; a failure scoring >=0.5 is a future-success candidate
 CREATE TABLE IF NOT EXISTS code_events (
     event_id        TEXT PRIMARY KEY,
     session_number  INTEGER NOT NULL,
+    session_id      TEXT DEFAULT NULL,       -- FK → sessions.session_id
+    thread_id       TEXT DEFAULT NULL,       -- FK → memory_chain.thread_id
     agent_id        TEXT NOT NULL,
     event_type      TEXT NOT NULL,  -- 'file_edit' | 'file_create' | 'test_run' | 'git_commit' | 'note'
     file_path       TEXT,
@@ -287,6 +332,8 @@ CREATE TABLE IF NOT EXISTS pins (
     url_refs     TEXT DEFAULT '[]',    -- JSON array of external URLs
     project_id   TEXT,                 -- FK → project_registry (nullable = global)
     origin_id    TEXT,                 -- instance_id that created this PiN
+    session_id   TEXT DEFAULT NULL,    -- FK → sessions.session_id
+    thread_id    TEXT DEFAULT NULL,    -- FK → memory_chain.thread_id
     created_at   REAL NOT NULL,
     updated_at   REAL NOT NULL,
     is_permanent INTEGER DEFAULT 0,    -- 1 = never decays, survives across sessions
@@ -365,6 +412,45 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 );
 
 CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints(session_id);
+
+-- ── Experiment Tracking ───────────────────────────────────────────────────
+-- Stores experiment runs for A/B testing and performance analysis
+CREATE TABLE IF NOT EXISTS experiment_runs (
+    run_id          TEXT PRIMARY KEY,
+    task_id         TEXT NOT NULL,
+    task_name       TEXT NOT NULL,
+    config_name     TEXT NOT NULL,     -- 'prescriptive', 'eml', etc.
+    model           TEXT NOT NULL,
+    completed       INTEGER DEFAULT 0, -- 1 = completed
+    turns           INTEGER DEFAULT 0,
+    input_tokens    INTEGER DEFAULT 0,
+    output_tokens   INTEGER DEFAULT 0,
+    reasoning_tokens INTEGER DEFAULT 0,
+    navigate_rate   REAL DEFAULT 0.0,
+    verify_rate     REAL DEFAULT 0.0,
+    tool_calls      TEXT DEFAULT '[]', -- JSON array of tool call history
+    eml_tree        TEXT,              -- JSON EML tree representation
+    error_message   TEXT,
+    session_id      TEXT,
+    created_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_experiment_runs_task ON experiment_runs(task_id, config_name);
+CREATE INDEX IF NOT EXISTS idx_experiment_runs_completed ON experiment_runs(completed, config_name);
+
+-- ── Dynamic Leaf Types ────────────────────────────────────────────────────
+-- Stores agent-invented and auto-recovery leaf node types for EML trees
+CREATE TABLE IF NOT EXISTS leaf_types (
+    name            TEXT PRIMARY KEY,
+    required_fields TEXT NOT NULL,     -- JSON array
+    category        TEXT NOT NULL,     -- 'think'|'act'|'reflect'|'recover'|'meta'
+    description     TEXT NOT NULL,
+    usage_count     INTEGER DEFAULT 0,
+    success_rate    REAL DEFAULT 0.0,
+    created_at      REAL NOT NULL,
+    evolved_from    TEXT               -- description of what triggered creation
+);
+CREATE INDEX IF NOT EXISTS idx_leaf_types_category ON leaf_types(category);
+CREATE INDEX IF NOT EXISTS idx_leaf_types_success ON leaf_types(success_rate DESC);
 """
 
 
@@ -425,11 +511,16 @@ class CoordinateStore:
         self._init_db()
 
     def _init_db(self):
-        with self._conn() as conn:
-            # Enable WAL mode for concurrent read/write access
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.executescript(SCHEMA)
+        conn = self._conn()
+        try:
+            # Fast path: if DB is already initialized, skip exclusive-lock PRAGMAs
+            is_initialized = False
+            try:
+                conn.execute("SELECT 1 FROM landmarks LIMIT 1")
+                is_initialized = True
+            except sqlite3.OperationalError:
+                pass  # Table missing — first init
+
             # Migrate existing databases — add new columns if they don't exist yet.
             # SQLite does not support IF NOT EXISTS for ALTER TABLE, so we use try/except.
             migrations = [
@@ -451,7 +542,48 @@ class CoordinateStore:
                 "ALTER TABLE pins ADD COLUMN last_validated REAL",
                 # PiN content format — brief (one-liner) vs rich (structured markdown)
                 "ALTER TABLE pins ADD COLUMN content_format TEXT DEFAULT 'brief'",
+                # Session/thread binding — strengthen memory_chain, code_events, pins cross-references
+                "ALTER TABLE memory_chain ADD COLUMN session_id TEXT DEFAULT NULL",
+                "ALTER TABLE code_events ADD COLUMN session_id TEXT DEFAULT NULL",
+                "ALTER TABLE code_events ADD COLUMN thread_id TEXT DEFAULT NULL",
+                "ALTER TABLE pins ADD COLUMN session_id TEXT DEFAULT NULL",
+                "ALTER TABLE pins ADD COLUMN thread_id TEXT DEFAULT NULL",
+                # Indexes for new FK columns (safe because migrations run after ALTER TABLE)
+                "CREATE INDEX IF NOT EXISTS idx_memory_chain_thread ON memory_chain(thread_id, session_ts DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_memory_chain_session ON memory_chain(session_id)",
+                "CREATE INDEX IF NOT EXISTS idx_code_events_session ON code_events(session_id)",
+                "CREATE INDEX IF NOT EXISTS idx_code_events_thread ON code_events(thread_id)",
+                "CREATE INDEX IF NOT EXISTS idx_pins_session ON pins(session_id)",
+                "CREATE INDEX IF NOT EXISTS idx_pins_thread ON pins(thread_id)",
+                # Experiment tracking and dynamic leaf types (EML harness v3)
+                "CREATE TABLE IF NOT EXISTS experiment_runs (run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, task_name TEXT NOT NULL, config_name TEXT NOT NULL, model TEXT NOT NULL, completed INTEGER DEFAULT 0, turns INTEGER DEFAULT 0, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, reasoning_tokens INTEGER DEFAULT 0, navigate_rate REAL DEFAULT 0.0, verify_rate REAL DEFAULT 0.0, tool_calls TEXT DEFAULT '[]', eml_tree TEXT, error_message TEXT, session_id TEXT, created_at REAL NOT NULL)",
+                "CREATE INDEX IF NOT EXISTS idx_experiment_runs_task ON experiment_runs(task_id, config_name)",
+                "CREATE INDEX IF NOT EXISTS idx_experiment_runs_completed ON experiment_runs(completed, config_name)",
+                "CREATE TABLE IF NOT EXISTS leaf_types (name TEXT PRIMARY KEY, required_fields TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, usage_count INTEGER DEFAULT 0, success_rate REAL DEFAULT 0.0, created_at REAL NOT NULL, evolved_from TEXT)",
+                "CREATE INDEX IF NOT EXISTS idx_leaf_types_category ON leaf_types(category)",
+                "CREATE INDEX IF NOT EXISTS idx_leaf_types_success ON leaf_types(success_rate DESC)",
             ]
+
+            if is_initialized:
+                for stmt in migrations:
+                    try:
+                        conn.execute(stmt)
+                    except Exception:
+                        pass  # column/index already exists
+                # Try switching journal mode if needed, but don't block on lock contention
+                try:
+                    current = conn.execute("PRAGMA journal_mode").fetchone()[0].lower()
+                    if current != "delete":
+                        conn.execute("PRAGMA journal_mode=DELETE")
+                except sqlite3.OperationalError:
+                    pass  # Another process has the DB open; will retry next init
+                conn.commit()
+                return
+
+            # First-time initialization: set journal mode for WSL stability (WAL causes corruption on 9P filesystem)
+            conn.execute("PRAGMA journal_mode=DELETE")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.executescript(SCHEMA)
             for stmt in migrations:
                 try:
                     conn.execute(stmt)
@@ -467,11 +599,13 @@ class CoordinateStore:
                     "VALUES (?, ?, ?, ?)",
                     (space, json.dumps([0.1, 0.1, 0.1]), 0.1, time.time()),
                 )
+            conn.commit()
+        finally:
+            conn.close()
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=15)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=15000")
         conn.execute("PRAGMA synchronous=NORMAL")
         return conn
@@ -564,6 +698,8 @@ class CoordinateStore:
         url_refs: list = None,
         project_id: str = None,
         is_permanent: bool = False,
+        thread_id: str = None,
+        session_id: str = None,
     ) -> str:
         """
         Anchor a Primordial Information Node into the graph and return its pin_id.
@@ -579,8 +715,8 @@ class CoordinateStore:
             conn.execute(
                 "INSERT INTO pins "
                 "(pin_id, title, pin_type, content, content_format, tags, file_refs, image_refs, url_refs, "
-                " project_id, origin_id, created_at, updated_at, is_permanent) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " project_id, origin_id, session_id, thread_id, created_at, updated_at, is_permanent) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     pin_id,
                     title,
@@ -593,6 +729,8 @@ class CoordinateStore:
                     json.dumps(url_refs or []),
                     project_id,
                     origin_id,
+                    session_id,
+                    thread_id,
                     now,
                     now,
                     1 if is_permanent else 0,
@@ -802,6 +940,189 @@ class CoordinateStore:
 
         return score
 
+    def search_pins_by_thread(self, thread_id: str, query: str = "", limit: int = 20, validate: bool = True) -> list:
+        """Search PiNs filtered by thread_id.
+
+        If query is empty, returns all pins for that thread ordered by updated_at DESC.
+        If query is provided, also matches against title/content/tags/file_refs.
+        """
+        with self._conn() as conn:
+            if query:
+                safe_query = query.replace("%", "\\%").replace("_", "\\_")
+                like = f"%{safe_query}%"
+                rows = conn.execute(
+                    "SELECT * FROM pins WHERE thread_id = ? AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR file_refs LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT ?",
+                    (thread_id, like, like, like, like, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM pins WHERE thread_id = ? ORDER BY updated_at DESC LIMIT ?",
+                    (thread_id, limit),
+                ).fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                for field in ("tags", "file_refs", "image_refs", "url_refs"):
+                    try:
+                        d[field] = json.loads(d[field] or "[]")
+                    except Exception:
+                        d[field] = []
+                result.append(d)
+
+        if validate:
+            self._validate_pin_refs_batch(result)
+        return result
+
+    def search_pins_by_session(self, session_id: str, query: str = "", limit: int = 20, validate: bool = True) -> list:
+        """Search PiNs filtered by session_id.
+
+        If query is empty, returns all pins for that session ordered by updated_at DESC.
+        If query is provided, also matches against title/content/tags/file_refs.
+        """
+        with self._conn() as conn:
+            if query:
+                safe_query = query.replace("%", "\\%").replace("_", "\\_")
+                like = f"%{safe_query}%"
+                rows = conn.execute(
+                    "SELECT * FROM pins WHERE session_id = ? AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR file_refs LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT ?",
+                    (session_id, like, like, like, like, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM pins WHERE session_id = ? ORDER BY updated_at DESC LIMIT ?",
+                    (session_id, limit),
+                ).fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                for field in ("tags", "file_refs", "image_refs", "url_refs"):
+                    try:
+                        d[field] = json.loads(d[field] or "[]")
+                    except Exception:
+                        d[field] = []
+                result.append(d)
+
+        if validate:
+            self._validate_pin_refs_batch(result)
+        return result
+
+    def get_thread_pins(self, thread_id: str, limit: int = 50, validate: bool = True) -> list:
+        """Get all pins linked to a thread, plus pins for files mentioned in chain entries.
+
+        Returns pins ordered by updated_at DESC.
+        """
+        # Direct thread pins
+        direct_pins = self.search_pins_by_thread(thread_id, limit=limit, validate=False)
+        direct_ids = {p["pin_id"] for p in direct_pins}
+
+        # Extract file paths from chain insights for this thread
+        context_files = set()
+        try:
+            entries = self.chain_walk(thread_id, limit=50)
+            for entry in entries:
+                insight = entry.get("insight", "")
+                if insight:
+                    for part in insight.replace(":", " ").split():
+                        if "/" in part and "." in part:
+                            context_files.add(part.strip())
+        except Exception:
+            pass
+
+        # Find pins whose file_refs overlap with context files
+        related_pins = []
+        if context_files:
+            with self._conn() as conn:
+                for fp in list(context_files)[:10]:
+                    like = f"%{fp}%"
+                    rows = conn.execute(
+                        "SELECT * FROM pins WHERE file_refs LIKE ? LIMIT ?",
+                        (like, limit),
+                    ).fetchall()
+                    for r in rows:
+                        d = dict(r)
+                        if d["pin_id"] in direct_ids:
+                            continue
+                        for field in ("tags", "file_refs", "image_refs", "url_refs"):
+                            try:
+                                d[field] = json.loads(d[field] or "[]")
+                            except Exception:
+                                d[field] = []
+                        related_pins.append(d)
+
+        # Merge, deduplicate, sort
+        all_pins = direct_pins + related_pins
+        seen = set()
+        result = []
+        for p in all_pins:
+            if p["pin_id"] not in seen:
+                seen.add(p["pin_id"])
+                result.append(p)
+        result.sort(key=lambda p: p.get("updated_at", 0), reverse=True)
+        result = result[:limit]
+
+        if validate:
+            self._validate_pin_refs_batch(result)
+        return result
+
+    def get_session_pins(self, session_id: str, limit: int = 50, validate: bool = True) -> list:
+        """Get all pins linked to a session, plus pins for files from code_events in that session.
+
+        Returns pins ordered by updated_at DESC.
+        """
+        # Direct session pins
+        direct_pins = self.search_pins_by_session(session_id, limit=limit, validate=False)
+        direct_ids = {p["pin_id"] for p in direct_pins}
+
+        # Extract file paths from code_events for this session
+        context_files = set()
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT file_path FROM code_events WHERE session_id = ? AND file_path IS NOT NULL LIMIT 50",
+                    (session_id,),
+                ).fetchall()
+                for r in rows:
+                    if r["file_path"]:
+                        context_files.add(r["file_path"])
+        except Exception:
+            pass
+
+        # Find pins whose file_refs overlap with context files
+        related_pins = []
+        if context_files:
+            with self._conn() as conn:
+                for fp in list(context_files)[:10]:
+                    like = f"%{fp}%"
+                    rows = conn.execute(
+                        "SELECT * FROM pins WHERE file_refs LIKE ? LIMIT ?",
+                        (like, limit),
+                    ).fetchall()
+                    for r in rows:
+                        d = dict(r)
+                        if d["pin_id"] in direct_ids:
+                            continue
+                        for field in ("tags", "file_refs", "image_refs", "url_refs"):
+                            try:
+                                d[field] = json.loads(d[field] or "[]")
+                            except Exception:
+                                d[field] = []
+                        related_pins.append(d)
+
+        # Merge, deduplicate, sort
+        all_pins = direct_pins + related_pins
+        seen = set()
+        result = []
+        for p in all_pins:
+            if p["pin_id"] not in seen:
+                seen.add(p["pin_id"])
+                result.append(p)
+        result.sort(key=lambda p: p.get("updated_at", 0), reverse=True)
+        result = result[:limit]
+
+        if validate:
+            self._validate_pin_refs_batch(result)
+        return result
+
     def _validate_pin_refs_batch(self, pins: list) -> None:
         """Validate file_refs for a batch of PiNs and update ref_status.
 
@@ -933,6 +1254,20 @@ class CoordinateStore:
             # Refresh folder pin counts if file references changed
             if file_refs is not None:
                 self.update_folder_pin_counts()
+
+    def get_pin(self, pin_id: str) -> dict | None:
+        """Fetch a single PiN by ID with full content. Returns None if not found."""
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM pins WHERE pin_id = ?", (pin_id,)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            for field in ("tags", "file_refs", "image_refs", "url_refs"):
+                try:
+                    d[field] = json.loads(d[field] or "[]")
+                except Exception:
+                    d[field] = []
+            return d
 
     def delete_pin(self, pin_id: str) -> bool:
         """Delete a PiN and all its links. Returns True if deleted."""
@@ -1446,6 +1781,11 @@ class CoordinateStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def get_current_session_id(self) -> Optional[str]:
+        """Return the session_id of the most recent active session, or None."""
+        active = self.get_active_session()
+        return active.get("session_id") if active else None
+
     def update_session(
         self,
         session_number: int,
@@ -1731,6 +2071,8 @@ class CoordinateStore:
         detail: Optional[Dict] = None,
         landmark_id: Optional[str] = None,
         gate: Optional[int] = None,
+        thread_id: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> str:
         """
         Record any code action: file edit, test run, git commit, note.
@@ -1750,12 +2092,14 @@ class CoordinateStore:
         with self._conn() as conn:
             conn.execute(
                 """INSERT INTO code_events
-                   (event_id, session_number, agent_id, event_type, file_path,
+                   (event_id, session_number, session_id, thread_id, agent_id, event_type, file_path,
                     description, outcome, score, detail, landmark_id, gate, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     event_id,
                     session_number,
+                    session_id,
+                    thread_id,
                     agent_id,
                     event_type,
                     file_path,
@@ -2095,6 +2439,8 @@ class CoordinateStore:
         covers_files: Optional[List[str]] = None,
         landmark_id: Optional[str] = None,
         output_summary: Optional[str] = None,
+        thread_id: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> str:
         """Record a test run result and update the test node's history."""
         test_id = _test_id(test_file, test_name)
@@ -2161,12 +2507,14 @@ class CoordinateStore:
             )
             conn.execute(
                 """INSERT INTO code_events
-                   (event_id, session_number, agent_id, event_type, file_path,
+                   (event_id, session_number, session_id, thread_id, agent_id, event_type, file_path,
                     description, outcome, score, detail, landmark_id, gate, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     event_id,
                     session_number,
+                    session_id,
+                    thread_id,
                     agent_id,
                     "test_run",
                     test_file,
@@ -2537,6 +2885,41 @@ class CoordinateStore:
                 "SELECT weight FROM graph_edges WHERE edge_id = ?", (edge_id,)
             ).fetchone()
         return row["weight"] if row else 0.0
+
+    def upsert_tool_sequence_edge(
+        self, source_tool: str, target_tool: str, success: bool, task_id: str = ""
+    ) -> str:
+        """Upsert a tool_sequence edge between two tool names with pheromone compounding.
+        
+        On success: compound weight up (reward proven sequences).
+        On failure: decay weight down (penalize unproductive sequences).
+        
+        Edge ID format: 'ts_{source_tool}_{target_tool}' — tool-sequence edges
+        are global across tasks (navigate→read_file is universally useful).
+        Returns the edge_id.
+        """
+        edge_id = f"ts_{source_tool}__{target_tool}"
+        now = time.time()
+        factor = EDGE_SUCCESS_FACTOR if success else EDGE_FAILURE_FACTOR
+        
+        with self._conn() as conn:
+            conn.execute(
+                """INSERT INTO graph_edges (
+                    edge_id, source_type, source_id, target_type, target_id,
+                    relationship, weight, compound_count, decay_rate, last_scored, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                ON CONFLICT(edge_id) DO UPDATE SET
+                    weight = CASE 
+                        WHEN ? = 1 THEN MIN(weight * ?, 5.0) 
+                        ELSE MAX(weight * ?, 0.1) 
+                    END,
+                    compound_count = compound_count + 1,
+                    last_scored = ?""",
+                (edge_id, "tool", source_tool, "tool", target_tool,
+                 "tool_sequence", 1.0, 0.02, now, now,
+                 factor, factor, factor, now),
+            )
+        return edge_id
 
     def run_decay_pass(self, days_elapsed: float = 1.0) -> Dict:
         """
@@ -2969,6 +3352,7 @@ class CoordinateStore:
         nbl_outcome: str = None,
         insight: str = None,
         landmark_id: str = None,
+        session_id: str = None,
     ) -> str:
         """
         Append a new entry to the memory chain for thread_id.
@@ -2995,14 +3379,15 @@ class CoordinateStore:
             with self._conn() as conn:
                 conn.execute(
                     """INSERT INTO memory_chain
-                       (entry_id, prev_ref, thread_id, session_ts,
+                       (entry_id, prev_ref, thread_id, session_id, session_ts,
                         coords_from, coords_to, nbl_outcome, result,
                         insight, landmark_id, overlap_count, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         entry_id,
                         prev_ref,
                         thread_id,
+                        session_id,
                         now,
                         json.dumps(coords_from or []),
                         json.dumps(coords_to or []),
@@ -3158,6 +3543,121 @@ class CoordinateStore:
         except Exception:
             return []
 
+    def chain_decay(self, dry_run: bool = False) -> dict:
+        """
+        Non-aggressive memory chain decay: deduplicate redundant connections,
+        archive old threads, and gently prune distilled entries.
+
+        Phases:
+          1. Insight deduplication — mark duplicate (result + insight) entries as distilled
+          2. Redundant navigation pruning — mark repeated same-file navigations as distilled
+          3. Session boundary archival — mark entries from inactive threads (>30d) as distilled
+          4. Gentle deletion — delete distilled entries older than 90 days
+          5. Cycle detection — nullify cycle-causing prev_ref links
+
+        Returns dict with counts for each phase.
+        """
+        stats = {"deduplicated": 0, "nav_pruned": 0, "archived": 0, "deleted": 0, "cycles_fixed": 0}
+        try:
+            with self._conn() as conn:
+                now = time.time()
+                # Phase 1: Insight deduplication
+                # Group by thread_id + result + substr(insight, 1, 50)
+                rows = conn.execute(
+                    "SELECT entry_id, thread_id, result, insight, session_ts "
+                    "FROM memory_chain WHERE distilled = 0 ORDER BY thread_id, result, insight, session_ts"
+                ).fetchall()
+                groups = {}
+                for row in rows:
+                    key = (row["thread_id"], row["result"], (row["insight"] or "")[:50])
+                    if key not in groups:
+                        groups[key] = []
+                    groups[key].append(row)
+                for group_rows in groups.values():
+                    if len(group_rows) > 2:
+                        # Keep first and last; mark intermediates as distilled
+                        for row in group_rows[1:-1]:
+                            if not dry_run:
+                                conn.execute(
+                                    "UPDATE memory_chain SET distilled = 1 WHERE entry_id = ?",
+                                    (row["entry_id"],),
+                                )
+                            stats["deduplicated"] += 1
+
+                # Phase 2: Redundant navigation pruning
+                nav_rows = conn.execute(
+                    "SELECT entry_id, thread_id, session_id, insight, session_ts "
+                    "FROM memory_chain WHERE result = 'navigated' AND distilled = 0 "
+                    "ORDER BY thread_id, session_id, insight, session_ts"
+                ).fetchall()
+                nav_groups = {}
+                for row in nav_rows:
+                    key = (row["thread_id"], row["session_id"] or "", (row["insight"] or "")[:60])
+                    nav_groups.setdefault(key, []).append(row)
+                for group_rows in nav_groups.values():
+                    if len(group_rows) > 2:
+                        for row in group_rows[1:-1]:
+                            if not dry_run:
+                                conn.execute(
+                                    "UPDATE memory_chain SET distilled = 1 WHERE entry_id = ?",
+                                    (row["entry_id"],),
+                                )
+                            stats["nav_pruned"] += 1
+
+                # Phase 3: Session boundary archival
+                cutoff_archival = now - (30 * 86400)
+                inactive_threads = conn.execute(
+                    "SELECT DISTINCT thread_id FROM memory_chain "
+                    "GROUP BY thread_id HAVING MAX(session_ts) < ?",
+                    (cutoff_archival,),
+                ).fetchall()
+                for row in inactive_threads:
+                    if not dry_run:
+                        conn.execute(
+                            "UPDATE memory_chain SET distilled = 1 "
+                            "WHERE thread_id = ? AND distilled = 0",
+                            (row["thread_id"],),
+                        )
+                    stats["archived"] += conn.execute(
+                        "SELECT changes()"
+                    ).fetchone()[0] if not dry_run else 0
+
+                # Phase 4: Gentle deletion
+                cutoff_deletion = now - (90 * 86400)
+                if not dry_run:
+                    conn.execute(
+                        "DELETE FROM memory_chain WHERE distilled = 1 AND created_at < ?",
+                        (cutoff_deletion,),
+                    )
+                stats["deleted"] = conn.execute("SELECT changes()").fetchone()[0] if not dry_run else 0
+
+                # Phase 5: Cycle detection
+                all_entries = conn.execute(
+                    "SELECT entry_id, prev_ref FROM memory_chain"
+                ).fetchall()
+                prev_map = {r["entry_id"]: r["prev_ref"] for r in all_entries}
+                for entry_id in prev_map:
+                    visited = set()
+                    current = entry_id
+                    while current and current in prev_map:
+                        if current in visited:
+                            # Cycle detected — nullify the loop-causing prev_ref
+                            if not dry_run:
+                                conn.execute(
+                                    "UPDATE memory_chain SET prev_ref = NULL WHERE entry_id = ?",
+                                    (entry_id,),
+                                )
+                            stats["cycles_fixed"] += 1
+                            break
+                        visited.add(current)
+                        current = prev_map.get(current)
+
+                if not dry_run:
+                    conn.commit()
+            return stats
+        except Exception:
+            return stats
+
     def _compute_overlap_count(
         self,
         coords: list,
@@ -3180,6 +3680,151 @@ class CoordinateStore:
             return len(other_threads)
         except Exception:
             return 0
+
+    # ── Experiment Tracking (EML Harness v3) ─────────────────────────────────
+
+    def save_experiment_run(
+        self,
+        run_id: str,
+        task_id: str,
+        task_name: str,
+        config_name: str,
+        model: str,
+        completed: bool,
+        turns: int,
+        input_tokens: int,
+        output_tokens: int,
+        reasoning_tokens: int,
+        navigate_rate: float,
+        verify_rate: float,
+        tool_calls: List[Dict],
+        eml_tree: Optional[str] = None,
+        error_message: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> None:
+        """Save an experiment run to the coordinate DB."""
+        with self._conn() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO experiment_runs
+                   (run_id, task_id, task_name, config_name, model, completed,
+                    turns, input_tokens, output_tokens, reasoning_tokens,
+                    navigate_rate, verify_rate, tool_calls, eml_tree,
+                    error_message, session_id, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    run_id, task_id, task_name, config_name, model,
+                    1 if completed else 0, turns, input_tokens, output_tokens,
+                    reasoning_tokens, navigate_rate, verify_rate,
+                    json.dumps(tool_calls), eml_tree, error_message,
+                    session_id, time.time(),
+                ),
+            )
+
+    def get_experiment_runs(
+        self,
+        task_id: Optional[str] = None,
+        config_name: Optional[str] = None,
+        completed_only: bool = False,
+        limit: int = 100,
+    ) -> List[Dict]:
+        """Get experiment runs with optional filtering."""
+        conditions = []
+        params = []
+        if task_id:
+            conditions.append("task_id = ?")
+            params.append(task_id)
+        if config_name:
+            conditions.append("config_name = ?")
+            params.append(config_name)
+        if completed_only:
+            conditions.append("completed = 1")
+
+        where_clause = "WHERE " + " AND ".join(conditions) if conditions else ""
+        sql = f"""SELECT * FROM experiment_runs {where_clause}
+                  ORDER BY created_at DESC LIMIT ?"""
+        params.append(limit)
+
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_best_config_for_task(self, task_id: str) -> Optional[str]:
+        """Find the config with the highest completion rate for a task."""
+        with self._conn() as conn:
+            row = conn.execute(
+                """SELECT config_name,
+                          SUM(completed) * 1.0 / COUNT(*) as rate,
+                          AVG(input_tokens) as avg_tokens
+                   FROM experiment_runs
+                   WHERE task_id = ?
+                   GROUP BY config_name
+                   ORDER BY rate DESC, avg_tokens ASC
+                   LIMIT 1""",
+                (task_id,),
+            ).fetchone()
+        return row["config_name"] if row else None
+
+    # ── Dynamic Leaf Types (EML Harness v3) ──────────────────────────────────
+
+    def register_leaf_type(
+        self,
+        name: str,
+        required_fields: List[str],
+        category: str,
+        description: str,
+        evolved_from: Optional[str] = None,
+    ) -> None:
+        """Register a new leaf type for EML trees."""
+        with self._conn() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO leaf_types
+                   (name, required_fields, category, description,
+                    usage_count, success_rate, created_at, evolved_from)
+                   VALUES (?, ?, ?, ?, COALESCE((SELECT usage_count FROM leaf_types WHERE name = ?), 0),
+                           COALESCE((SELECT success_rate FROM leaf_types WHERE name = ?), 0.0), ?, ?)""",
+                (
+                    name, json.dumps(required_fields), category, description,
+                    name, name, time.time(), evolved_from,
+                ),
+            )
+
+    def get_leaf_types(
+        self,
+        category: Optional[str] = None,
+        min_success_rate: float = 0.0,
+        limit: int = 50,
+    ) -> List[Dict]:
+        """Get leaf types with optional filtering."""
+        conditions = ["success_rate >= ?"]
+        params = [min_success_rate]
+        if category:
+            conditions.append("category = ?")
+            params.append(category)
+
+        where_clause = "WHERE " + " AND ".join(conditions)
+        sql = f"""SELECT * FROM leaf_types {where_clause}
+                  ORDER BY success_rate DESC, usage_count DESC
+                  LIMIT ?"""
+        params.append(limit)
+
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def increment_leaf_usage(self, name: str, success: bool) -> None:
+        """Update usage count and success rate for a leaf type."""
+        with self._conn() as conn:
+            conn.execute(
+                """UPDATE leaf_types
+                   SET usage_count = usage_count + 1,
+                       success_rate = (success_rate * usage_count + ?) / (usage_count + 1)
+                   WHERE name = ?""",
+                (1.0 if success else 0.0, name),
+            )
+
+    def get_top_leaf_types(self, limit: int = 3) -> List[Dict]:
+        """Get the top-performing leaf types for system prompt injection."""
+        return self.get_leaf_types(min_success_rate=0.0, limit=limit)
 
     def run_self_test(self) -> bool:
         """

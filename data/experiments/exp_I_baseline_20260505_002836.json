@@ -1,0 +1,61 @@
+{
+  "task_id": "I",
+  "task_name": "Add export_to_csv function (medium file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "off",
+  "timestamp": "2026-05-05T00:27:41.649657",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 63709,
+  "total_output_tokens": 1893,
+  "total_reasoning_tokens": 670,
+  "turns": 20,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "get_session",
+      "args": {},
+      "turn": 12
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "export_to_csv bootstrap/target_medium.py"
+      },
+      "turn": 13
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "export_to_csv already exists bootstrap/target_medium.py"
+      },
+      "turn": 14
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 15
+    }
+  ],
+  "quality_syntax": true,
+  "quality_functional": true,
+  "quality_backward_compat": false,
+  "quality_details": "PASS: module imports",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

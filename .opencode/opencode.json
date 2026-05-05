@@ -1,17 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "plugin": [
-    "file:///mnt/c/Users/midas/.opencode/plugin/bootstrap.ts",
+    "file:///home/midas/.opencode/plugin/bootstrap.ts",
     "oh-my-opencode-slim",
     "@tarquinen/opencode-dcp"
   ],
   "mcp": {
     "bootstrap": {
       "type": "local",
-      "command": ["node", "/mnt/c/Users/midas/.opencode/mcp-server/index.js"],
+      "command": ["node", "/home/midas/.opencode/mcp-server/index.js"],
       "enabled": true,
       "environment": {
-        "WORKSPACE_ROOT": "/mnt/c/Users/midas/Agent"
+        "WORKSPACE_ROOT": "/mnt/c/Users/midas/Agent",
+        "MCM_DB_PATH": "/home/midas/.mcm/agent_coordinates.db"
       }
     }
   },

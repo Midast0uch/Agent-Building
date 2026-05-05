@@ -1,0 +1,48 @@
+{
+  "json": [
+    {
+      "completed": true,
+      "input": 43850,
+      "output": 1174,
+      "turns": 11,
+      "tool_calls": 10
+    },
+    {
+      "completed": false,
+      "input": 51435,
+      "output": 1422,
+      "turns": 12,
+      "tool_calls": 11
+    },
+    {
+      "completed": true,
+      "input": 40558,
+      "output": 1189,
+      "turns": 10,
+      "tool_calls": 9
+    }
+  ],
+  "eml": [
+    {
+      "completed": false,
+      "input": 45583,
+      "output": 1273,
+      "turns": 12,
+      "tool_calls": 11
+    },
+    {
+      "completed": false,
+      "input": 45976,
+      "output": 1366,
+      "turns": 11,
+      "tool_calls": 10
+    },
+    {
+      "completed": false,
+      "input": 50392,
+      "output": 1558,
+      "turns": 12,
+      "tool_calls": 11
+    }
+  ]
+}

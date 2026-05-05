@@ -1,0 +1,111 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T13:00:55.792380",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 73382,
+  "total_output_tokens": 3134,
+  "total_reasoning_tokens": 519,
+  "turns": 12,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "pattern": "search_products",
+        "context": 30
+      },
+      "turn": 3
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "pattern": "def search_products",
+        "context": 50
+      },
+      "turn": 4
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "pattern": "search_products",
+        "context": 50
+      },
+      "turn": 5
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "start_line": 185,
+        "end_line": 250
+      },
+      "turn": 6
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "pattern": "search_products",
+        "context": 3
+      },
+      "turn": 7
+    },
+    {
+      "name": "edit_file",
+      "args": {},
+      "turn": 8
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "    def search_products(self, query: str, category: str | None = None) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        return results",
+        "new_text": "    def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\n        \n        Results can be sorted by 'name', 'price', or 'relevance' (default).\n        Set descending=True to reverse the sort order.\n        \"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        \n        if sort_by == 'name':\n            results.sort(key=lambda p: p.name.lower(), reverse=descending)\n        elif sort_by == 'price':\n            results.sort(key=lambda p: p.price, reverse=descending)\n        # 'relevance' \u2014 keep original order (no sort), reverse if descending\n        elif descending:\n            results.reverse()\n        \n        return results"
+      },
+      "turn": 9
+    },
+    {
+      "name": "run_command",
+      "args": {},
+      "turn": 10
+    },
+    {
+      "name": "run_command",
+      "args": {},
+      "turn": 11
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

@@ -1,0 +1,75 @@
+{
+  "task_id": "E",
+  "task_name": "Add subtract function (small file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T11:25:43.438693",
+  "navigate_rate": 1.0,
+  "verify_rate": 0.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 26369,
+  "total_output_tokens": 1064,
+  "total_reasoning_tokens": 241,
+  "turns": 6,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "old_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef main():",
+        "new_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef subtract(a: int, b: int) -> int:\n    \"\"\"Subtract b from a.\"\"\"\n    return a - b\n\n\ndef main():"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_small import subtract, add\n# Test subtract\nassert subtract(5, 3) == 2, '5 - 3 should be 2'\nassert subtract(0, 5) == -5, '0 - 5 should be -5'\nassert subtract(10, 10) == 0, '10 - 10 should be 0'\nassert subtract(-3, -7) == 4, '-3 - (-7) should be 4'\n# Ensure add still works\nassert add(2, 3) == 5, '2 + 3 should be 5'\nprint('All tests passed!')\n\""
+      },
+      "turn": 4
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "description": "Added subtract(a, b) function after existing add function, returning a - b"
+      },
+      "turn": 5
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "result": "pass",
+        "description": "Verified subtract(5,3)=2, subtract(0,5)=-5, subtract(10,10)=0, subtract(-3,-7)=4, and add still works"
+      },
+      "turn": 5
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

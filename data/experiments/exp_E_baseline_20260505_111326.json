@@ -1,0 +1,113 @@
+{
+  "task_id": "E",
+  "task_name": "Add subtract function (small file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T11:12:23.650910",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 1.0,
+  "recall_rate": 1.0,
+  "completion": true,
+  "edited_file": false,
+  "verified_file": true,
+  "total_input_tokens": 61158,
+  "total_output_tokens": 1690,
+  "total_reasoning_tokens": 768,
+  "turns": 12,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"import sys; sys.path.insert(0, 'bootstrap'); from target_small import subtract; print(subtract(10, 3))\""
+      },
+      "turn": 3
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "result": "pass",
+        "description": "Verify subtract(10, 3) returns 7"
+      },
+      "turn": 4
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "bootstrap/target_small.py already had subtract function",
+        "pin_type": "note",
+        "content": "The subtract(a, b) function was already present in bootstrap/target_small.py after add(a, b), returning a - b. No edit was needed.",
+        "tags": [
+          "mcm",
+          "bootstrap",
+          "already-present"
+        ]
+      },
+      "turn": 5
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 6
+    },
+    {
+      "name": "mcm_recall",
+      "args": {
+        "query": "bootstrap/target_small.py"
+      },
+      "turn": 7
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "bootstrap/target_small.py subtract"
+      },
+      "turn": 8
+    },
+    {
+      "name": "pin_search",
+      "args": {
+        "query": "pin_a4d82c3395a6"
+      },
+      "turn": 9
+    },
+    {
+      "name": "pin_search_thread",
+      "args": {
+        "query": "bootstrap/target_small.py already had subtract",
+        "limit": 5
+      },
+      "turn": 10
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 11
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

@@ -1,0 +1,33 @@
+{
+  "json_baseline": {
+    "n": 3,
+    "avg_turns": 13.3,
+    "avg_input_tokens": 53718.0,
+    "avg_output_tokens": 2185.0,
+    "completion_rate": 100.0,
+    "functional_rate": 100.0,
+    "avg_verifies": 8.0,
+    "avg_re_reads": 0.3,
+    "spiral_rate": 100.0
+  },
+  "eml_constraints": {
+    "n": 3,
+    "avg_turns": 17.7,
+    "avg_input_tokens": 62929.0,
+    "avg_output_tokens": 2793.0,
+    "completion_rate": 100.0,
+    "functional_rate": 100.0,
+    "avg_verifies": 4.0,
+    "avg_re_reads": 0.0,
+    "spiral_rate": 0.0
+  },
+  "comparison": {
+    "turn_reduction": -4.4,
+    "token_reduction": -9211.0,
+    "verify_reduction": 4.0,
+    "re_read_reduction": 0.3,
+    "spiral_reduction": 100.0,
+    "completion_delta": 0.0,
+    "functional_delta": 0.0
+  }
+}

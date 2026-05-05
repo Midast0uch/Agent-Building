@@ -193,9 +193,33 @@ class Store:
                 results.append(product)
         return results
 
-    def get_products_by_category(self, category: str) -> list[Product]:
-        """Get all products in a given category."""
-        return [p for p in self._products.values() if p.category.lower() == category.lower()]
+    def get_products_by_category(self, category: str, sort_by: str = 'name', descending: bool = False, limit: int | None = None) -> list[Product]:
+        """Get all products in a given category.
+        
+        Args:
+            category: The category to filter by.
+            sort_by: Sort by 'name', 'price', or 'stock'. Default is 'name'.
+            descending: If True, sort in descending order. Default is False.
+            limit: Optional maximum number of results to return.
+        
+        Returns:
+            List of products in the category.
+        """
+        results = [p for p in self._products.values() if p.category.lower() == category.lower()]
+        
+        # Sort results
+        if sort_by == 'name':
+            results.sort(key=lambda p: p.name.lower(), reverse=descending)
+        elif sort_by == 'price':
+            results.sort(key=lambda p: p.price, reverse=descending)
+        elif sort_by == 'stock':
+            results.sort(key=lambda p: self.check_stock(p.product_id), reverse=descending)
+        
+        # Apply limit if specified
+        if limit is not None and limit > 0:
+            results = results[:limit]
+        
+        return results
 
     def create_order(self, user_id: str, items: list[tuple[str, int]]) -> Optional[Order]:
         """Create a new order. Each item is (product_id, quantity). Returns None if user not found."""

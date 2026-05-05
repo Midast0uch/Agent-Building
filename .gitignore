@@ -13,6 +13,7 @@ Thumbs.db
 
 # IRIS coordinate database (runtime, machine-specific)
 data/databases/
+coordinates.db
 bootstrap/__pycache__/
 bootstrap/debug.log
 bootstrap/signals/

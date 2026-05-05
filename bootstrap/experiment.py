@@ -46,7 +46,13 @@ except ImportError:
 # ─── Pattern Detection & Recovery Guidance (EML v3) ──────────
 
 class PatternDetector:
-    """Detects failure patterns in tool call sequences and suggests recovery."""
+    """Detects failure patterns in tool call sequences and suggests recovery.
+    
+    EML-native design: With EML trees, the REFLECT step (verify) is self-contained — 
+    one verify per edit is sufficient. The tree's record_edit/record_test leaves are 
+    terminal. Detection focuses on structural deviations from the EML cycle, not 
+    on blocking individual tools.
+    """
 
     @staticmethod
     def detect_recent_pattern(tool_calls: List[Dict], window: int = 3) -> Optional[str]:
@@ -57,12 +63,7 @@ class PatternDetector:
         recent = tool_calls[-window:]
         names = [tc["name"] for tc in recent]
 
-        # Pattern: consecutive verifications without edit
-        verify_tools = {"run_command", "record_test", "record_edit"}
-        if len(names) >= 2 and all(n in verify_tools for n in names[-2:]):
-            return "consecutive_verify"
-
-        # Pattern: re-read same file
+        # Pattern: re-read same file (wasteful, EML EXplore is once per file)
         read_tools = {"read_file", "partial_read"}
         if len(recent) >= 2:
             last_file = recent[-1].get("args", {}).get("file", "")
@@ -70,7 +71,7 @@ class PatternDetector:
             if last_file and last_file == prev_file and names[-1] in read_tools and names[-2] in read_tools:
                 return "re_read"
 
-        # Pattern: explore loop (grep -> read -> grep -> read)
+        # Pattern: explore loop (grep -> read -> grep -> read) — stuck in EXplore
         if len(names) >= 4:
             explore_tools = {"targeted_grep", "read_file", "partial_read"}
             if all(n in explore_tools for n in names[-4:]):
@@ -84,25 +85,27 @@ class PatternDetector:
 
     @staticmethod
     def get_guidance(pattern: str, target_file: str = "") -> str:
-        """Return a brief recovery guidance message for a detected pattern."""
+        """Return a brief recovery guidance message for a detected pattern.
+        
+        EML-native: Guidance references the tree structure (EXlore → Edit → Verify → Record).
+        The VERIFY step is a single run_command. After that, the tree completes at record_edit/record_test.
+        """
         guidance_map = {
-            "consecutive_verify": (
-                "[EML Guidance] You just ran two verification/reflection tools in a row. "
-                "If your edit was correct, use `record_edit` and `record_test` to finish. "
-                "If you need to fix something, call `edit_file` now — don't verify again."
-            ),
             "re_read": (
-                "[EML Guidance] You just re-read a file you already read. "
-                "Use `targeted_grep` or `run_command` with grep/sed to find specific lines. "
-                "If you already edited this file, proceed to verify and record."
+                "[EML] EML tree: EXplore → Edit → Verify → Record. "
+                "You already read this file — EXplore is done. "
+                "If you've edited, call run_command to Verify, then record_edit + record_test. "
+                "If you haven't edited, call edit_file NOW."
             ),
             "explore_loop": (
-                "[EML Guidance] You've been exploring for 4+ turns. Time to act. "
-                f"Call `edit_file` on {target_file} to make the change, then verify."
+                "[EML] EML tree: EXplore → Edit. "
+                f"You've explored for 4+ turns. Call edit_file on {target_file} NOW. "
+                "Then run_command to Verify. Then record_edit + record_test to complete the tree."
             ),
             "recall_loop": (
-                "[EML Guidance] You just called mcm_recall twice. The knowledge is in your context. "
-                f"Proceed to `edit_file` on {target_file} now."
+                "[EML] EML tree: compress → recall → Edit → Verify → Record. "
+                f"You've recalled. Call edit_file on {target_file} NOW. "
+                "Then run_command. Then record_edit + record_test."
             ),
         }
         return guidance_map.get(pattern, "")
@@ -3772,25 +3775,30 @@ def run_experiment(
             task_prompt = task.get("prompt", "").lower()
             is_complex = "refactor" in task_prompt or "compress" in task_prompt or "signature" in task_prompt
         
-        deadline_turn = 14 if is_complex else 10  # 14 for refactors, 10 for simple adds
+        deadline_turn = 14 if is_complex else 10
         force_stop_turn = 18 if is_complex else 14
         
         if turn >= deadline_turn and not task_completed:
             deadline_msg = (
-                f"\n\n🚨 DEADLINE: You have used {turn + 1} turns. "
-                f"You MUST complete the task NOW. "
-                f"Call edit_file() on {target_file}, then run_command() to verify, "
-                f"then record_edit() and record_test(). "
-                f"NO MORE exploration. NO MORE reading. Complete NOW."
+                f"\n\n🌲 EML TREE: EXplore → Edit → Verify → Record. "
+                f"The tree MUST complete at record_edit + record_test. "
+                f"If you've already edited and verified, call record_edit({target_file}) NOW. "
+                f"If you haven't edited yet, call edit_file({target_file}) NOW. "
+                f"One verify only. Then record. Complete the tree."
             )
-            # Append as a system message to force completion
             messages.append({"role": "system", "content": deadline_msg})
-            print(f"  ⚠️ DEADLINE injected at turn {turn + 1}")
+            print(f"  ⚠️ EML deadline at turn {turn + 1}")
         
-        # Force-stop if still not completed
         if turn >= force_stop_turn and not task_completed:
-            print(f"  ⛔ FORCED STOP at turn {turn + 1} — task incomplete")
-            break
+            # One final chance: inject the terminal EML instruction
+            # The loop will process this in the next iteration before breaking
+            final_msg = (
+                f"\n\n🌲 LAST CHANCE: The EML tree requires record_edit + record_test to complete. "
+                f"Call record_edit({target_file}) and record_test({target_file}) NOW. "
+                f"These are the ONLY acceptable next calls. The tree ends here."
+            )
+            messages.append({"role": "system", "content": final_msg})
+            print(f"  ⛔ FORCE STOP approaching at turn {turn + 1} — final record chance")
 
         # Check for tool calls
         tool_calls = message.get("tool_calls", [])
@@ -3932,15 +3940,16 @@ def run_experiment(
                 except (json.JSONDecodeError, Exception):
                     pass
 
-            # ─── Pattern Detection & Recovery Guidance (EML v3) ────────
-            # After each tool call, check for failure patterns and inject guidance
+            # ─── EML Tree Guidance ──────────────────────────────────
+            # After each tool call, check for deviations from the EML cycle:
+            # EXplore → Edit → Verify → Record
+            # Verify is a single run_command per edit. The tree completes at record_edit/record_test.
             pattern = _pattern_detector.detect_recent_pattern(result.tool_calls)
             if pattern:
                 guidance = _pattern_detector.get_guidance(pattern, target_file=task.get("target_file", ""))
                 if guidance:
-                    # Inject as a system message (brief, non-blocking)
                     messages.append({"role": "system", "content": guidance})
-                    print(f"    💡 Pattern '{pattern}' detected — guidance injected")
+                    print(f"    🌲 EML pattern '{pattern}' — guidance injected")
 
             # ─── Phase 3: Pheromone Turn-by-Turn Reinforcement ──────────
             pheromone_path = getattr(execute_tool_call, '_pheromone_path', [])

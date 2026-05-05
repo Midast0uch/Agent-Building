@@ -20,14 +20,26 @@ from typing import Dict, Any, Optional, List, Tuple
 
 # Dynamically resolve path — bootstrap/ is the script dir
 script_dir = os.path.dirname(os.path.abspath(__file__))
+workspace_root = os.path.dirname(script_dir)
 sys.path.insert(0, script_dir)
+sys.path.insert(0, workspace_root)  # enable `import bootstrap.reasoning.*` for ReasoningEngine
 from coordinates import CoordinateStore
 
 # Reasoning engine — only imported when reasoning is enabled
 _reasoning_engine = None
 
 # Database lives at data/databases/coordinates.db relative to workspace root
-DATABASE_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db")
+# Primary: coordinates.db (WSL junction). Fallback: coordinates.db.local if junction unreachable.
+_DB_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db")
+_LOCAL_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db.local")
+DATABASE_PATH = _DB_PATH
+try:
+    import sqlite3
+    conn = sqlite3.connect(DATABASE_PATH, timeout=5)
+    conn.close()
+except (sqlite3.OperationalError, OSError):
+    if os.path.exists(_LOCAL_PATH):
+        DATABASE_PATH = _LOCAL_PATH
 os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
 
 SESSION_EDITS_CACHE = os.path.join(script_dir, "..", ".session_edits_cache.json")
@@ -502,6 +514,27 @@ def main() -> int:
             thread_id = recent_threads[0]
             chain_entries = store.chain_walk(thread_id, limit=5)
             active_write = store.chain_get_active_write(thread_id)
+            # Cross-reference: session pins and events for this thread
+            session_pins = []
+            session_events = []
+            try:
+                session_pins = [
+                    {"pin_id": r["pin_id"], "title": r["title"], "type": r["pin_type"]}
+                    for r in store.get_pins(limit=20)
+                    if r.get("session_id") == session_id or r.get("thread_id") == thread_id
+                ][:5]
+            except Exception:
+                pass
+            try:
+                with store._conn() as conn:
+                    rows = conn.execute(
+                        "SELECT event_id, event_type, description FROM code_events "
+                        "WHERE session_id = ? OR thread_id = ? ORDER BY created_at DESC LIMIT 5",
+                        (session_id, thread_id),
+                    ).fetchall()
+                    session_events = [{"event_id": r["event_id"], "type": r["event_type"], "desc": r["description"]} for r in rows]
+            except Exception:
+                pass
             chain_data = {
                 "thread_id": thread_id,
                 "recent_entries": [
@@ -513,6 +546,8 @@ def main() -> int:
                     for e in chain_entries[:5]
                 ],
                 "active_write": active_write,
+                "session_pins": session_pins,
+                "session_events": session_events,
             }
             # Add chain summary to state for NBL encoding
             state["chain"] = {

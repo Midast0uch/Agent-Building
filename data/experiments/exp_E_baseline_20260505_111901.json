@@ -1,0 +1,89 @@
+{
+  "task_id": "E",
+  "task_name": "Add subtract function (small file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T11:18:16.718551",
+  "navigate_rate": 1.0,
+  "verify_rate": 0.0,
+  "compress_rate": 1.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": false,
+  "verified_file": true,
+  "total_input_tokens": 27899,
+  "total_output_tokens": 1343,
+  "total_reasoning_tokens": 579,
+  "turns": 6,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "run_command",
+      "args": {},
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd bootstrap && python3 -c \"from target_small import subtract; print(subtract(10, 3))\""
+      },
+      "turn": 4
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "description": "subtract(a, b) function already present after add(a, b) \u2014 returns a - b, verified working"
+      },
+      "turn": 5
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "result": "pass",
+        "description": "subtract(10, 3) returns 7 \u2014 correct"
+      },
+      "turn": 5
+    },
+    {
+      "name": "pin_add",
+      "args": {
+        "title": "subtract already existed in target_small.py",
+        "pin_type": "note",
+        "content": "bootstrap/target_small.py already had a subtract(a, b) function returning a - b, placed after add(a, b). Verified working with subtract(10, 3) = 7.",
+        "tags": [
+          "mcm",
+          "completed"
+        ]
+      },
+      "turn": 6
+    },
+    {
+      "name": "mcm_compress",
+      "args": {},
+      "turn": 6
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

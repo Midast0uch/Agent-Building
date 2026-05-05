@@ -1,0 +1,89 @@
+{
+  "task_id": "E",
+  "task_name": "Add subtract function (small file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T11:30:35.755522",
+  "navigate_rate": 1.0,
+  "verify_rate": 0.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 32187,
+  "total_output_tokens": 1273,
+  "total_reasoning_tokens": 279,
+  "turns": 7,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_small.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "old_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef main():",
+        "new_text": "def add(a: int, b: int) -> int:\n    \"\"\"Add two numbers.\"\"\"\n    return a + b\n\n\ndef subtract(a: int, b: int) -> int:\n    \"\"\"Subtract b from a.\"\"\"\n    return a - b\n\n\ndef main():"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"import ast; ast.parse(open('bootstrap/target_small.py').read()); print('Syntax OK')\""
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd /workspace && python3 -c \"\nimport sys\nsys.path.insert(0, '.')\nfrom bootstrap.target_small import subtract, add\nassert subtract(5, 3) == 2\nassert subtract(10, 7) == 3\nassert subtract(0, 0) == 0\nassert subtract(-1, 1) == -2\nprint('All subtract tests passed!')\n\""
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -c \"\nfrom bootstrap.target_small import subtract, add\nassert subtract(5, 3) == 2\nassert subtract(10, 7) == 3\nassert subtract(0, 0) == 0\nassert subtract(-1, 1) == -2\nprint('All subtract tests passed!')\n\""
+      },
+      "turn": 5
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "description": "Added subtract(a, b) function after add(a, b) that returns a - b"
+      },
+      "turn": 6
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_small.py",
+        "result": "pass",
+        "description": "Verify subtract(5,3)=2, subtract(10,7)=3, subtract(0,0)=0, subtract(-1,1)=-2"
+      },
+      "turn": 6
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

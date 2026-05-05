@@ -1,0 +1,60 @@
+{
+  "task_id": "I",
+  "task_name": "Add export_to_csv function (medium file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "off",
+  "timestamp": "2026-05-05T00:52:23.628525",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 20340,
+  "total_output_tokens": 865,
+  "total_reasoning_tokens": 597,
+  "turns": 5,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "start_line": 80,
+        "end_line": 200
+      },
+      "turn": 3
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "start_line": 136,
+        "end_line": 220
+      },
+      "turn": 4
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

@@ -8,6 +8,7 @@ larger files without excessive re-reading or context growth.
 from typing import List, Dict, Optional, Tuple, Any
 from dataclasses import dataclass, field
 from datetime import datetime
+import csv
 import json
 import os
 
@@ -138,12 +139,6 @@ def search_items(items: List[Item], query: str, min_value: float = 0.0) -> Searc
     )
 
 
-def find_by_name(items: list, name: str) -> list:
-    """Search through a list of Item objects and return all items whose name contains the search string (case-insensitive)."""
-    search_term = name.lower()
-    return [item for item in items if search_term in item.name.lower()]
-
-
 def validate_item(item: Item) -> Tuple[bool, List[str]]:
     """Validate an item and return (is_valid, list_of_errors)."""
     errors = []
@@ -213,10 +208,8 @@ def batch_update_category(
     count = 0
     for item in items:
         if name_filter and name_filter.lower() not in item.name.lower():
-            # Include unchanged item
             updated_items.append(item)
             continue
-        # Create new item with updated category (immutable pattern)
         updated_item = Item(
             name=item.name,
             value=item.value,

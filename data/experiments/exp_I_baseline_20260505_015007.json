@@ -1,0 +1,60 @@
+{
+  "task_id": "I",
+  "task_name": "Add export_to_csv function (medium file)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T01:49:49.273598",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 20890,
+  "total_output_tokens": 922,
+  "total_reasoning_tokens": 652,
+  "turns": 5,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "pattern": "export_to_json",
+        "context": 5
+      },
+      "turn": 3
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "start_line": 160,
+        "end_line": 175
+      },
+      "turn": 4
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

@@ -48,6 +48,7 @@ import sys
 import os
 import argparse
 import json
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(__file__))
 from coordinates import CoordinateStore
@@ -314,6 +315,122 @@ def cmd_count(store: CoordinateStore, args) -> None:
     print()
 
 
+def cmd_read(store: CoordinateStore, args) -> None:
+    """Read a single PiN by ID with full content."""
+    pin = store.get_pin(args.read)
+    if not pin:
+        print(f"ERROR: PiN not found: {args.read}")
+        sys.exit(1)
+    perm_flag = " ★ PERMANENT" if pin["is_permanent"] else ""
+    print(f"# {pin['pin_id']}{perm_flag}")
+    print(f"Type: {pin['pin_type']}")
+    print(f"Title: {pin['title']}")
+    print(f"Created: {datetime.fromtimestamp(pin['created_at']).isoformat()}")
+    print(f"Updated: {datetime.fromtimestamp(pin['updated_at']).isoformat()}")
+    if pin.get("tags"):
+        print(f"Tags: {', '.join(pin['tags'])}")
+    if pin.get("file_refs"):
+        print(f"File refs: {', '.join(pin['file_refs'])}")
+    if pin.get("image_refs"):
+        print(f"Image refs: {', '.join(pin['image_refs'])}")
+    if pin.get("url_refs"):
+        print(f"URL refs: {', '.join(pin['url_refs'])}")
+    print()
+    print(pin.get("content") or "(no content)")
+
+
+def cmd_search_thread(store: CoordinateStore, args) -> None:
+    """Search PiNs filtered by thread_id."""
+    query = args.search_thread[1] if len(args.search_thread) > 1 else ""
+    thread_id = args.search_thread[0]
+    results = store.search_pins_by_thread(
+        thread_id=thread_id,
+        query=query,
+        limit=args.limit,
+        validate=not args.no_validate,
+    )
+    if not results:
+        print(f"No PiNs for thread '{thread_id}'" + (f" matching '{query}'." if query else "."))
+        return
+    print(f"PiN SEARCH by THREAD '{thread_id}'" + (f" query='{query}'" if query else "") + f" — {len(results)} result(s)")
+    print()
+    for p in results:
+        print(_format_pin_header(p))
+        preview = (p.get("content") or "").strip()[:100].replace("\n", " ")
+        if preview:
+            print(f"  {preview}...")
+        print()
+
+
+def cmd_search_session(store: CoordinateStore, args) -> None:
+    """Search PiNs filtered by session_id."""
+    query = args.search_session[1] if len(args.search_session) > 1 else ""
+    session_id = args.search_session[0]
+    results = store.search_pins_by_session(
+        session_id=session_id,
+        query=query,
+        limit=args.limit,
+        validate=not args.no_validate,
+    )
+    if not results:
+        print(f"No PiNs for session '{session_id}'" + (f" matching '{query}'." if query else "."))
+        return
+    print(f"PiN SEARCH by SESSION '{session_id}'" + (f" query='{query}'" if query else "") + f" — {len(results)} result(s)")
+    print()
+    for p in results:
+        print(_format_pin_header(p))
+        preview = (p.get("content") or "").strip()[:100].replace("\n", " ")
+        if preview:
+            print(f"  {preview}...")
+        print()
+
+
+def cmd_thread_pins(store: CoordinateStore, args) -> None:
+    """Get all pins for a thread including related file pins."""
+    thread_id = args.thread_pins
+    results = store.get_thread_pins(
+        thread_id=thread_id,
+        limit=args.limit,
+        validate=not args.no_validate,
+    )
+    if not results:
+        print(f"No PiNs found for thread '{thread_id}'.")
+        return
+    print(f"THREAD PINS for '{thread_id}' ({len(results)} result(s)):")
+    print()
+    for p in results:
+        print(_format_pin_header(p))
+        if p.get("tags"):
+            print(f"  tags: {', '.join(p['tags'])}")
+        preview = (p.get("content") or "").strip()[:100].replace("\n", " ")
+        if preview:
+            print(f"  {preview}...")
+        print()
+
+
+def cmd_session_pins(store: CoordinateStore, args) -> None:
+    """Get all pins for a session including related file pins."""
+    session_id = args.session_pins
+    results = store.get_session_pins(
+        session_id=session_id,
+        limit=args.limit,
+        validate=not args.no_validate,
+    )
+    if not results:
+        print(f"No PiNs found for session '{session_id}'.")
+        return
+    print(f"SESSION PINS for '{session_id}' ({len(results)} result(s)):")
+    print()
+    for p in results:
+        print(_format_pin_header(p))
+        if p.get("tags"):
+            print(f"  tags: {', '.join(p['tags'])}")
+        preview = (p.get("content") or "").strip()[:100].replace("\n", " ")
+        if preview:
+            print(f"  {preview}...")
+        print()
+
+
 def cmd_search(store: CoordinateStore, args) -> None:
     """Search PiNs with optional date-range filtering."""
     results = store.search_pins(
@@ -541,7 +658,32 @@ def main():
     parser.add_argument("--update", metavar="PIN_ID", help="Update an existing PiN")
     parser.add_argument("--list", action="store_true", help="List PiNs")
     parser.add_argument(
+        "--read", metavar="PIN_ID", help="Read a single PiN by ID (returns full content)"
+    )
+    parser.add_argument(
         "--search", metavar="QUERY", help="Search PiNs by title/content/tags/file_refs"
+    )
+    parser.add_argument(
+        "--search-thread",
+        nargs="+",
+        metavar="THREAD_ID",
+        help="Search PiNs by thread ID. Usage: --search-thread THREAD_ID [QUERY]",
+    )
+    parser.add_argument(
+        "--search-session",
+        nargs="+",
+        metavar="SESSION_ID",
+        help="Search PiNs by session ID. Usage: --search-session SESSION_ID [QUERY]",
+    )
+    parser.add_argument(
+        "--thread-pins",
+        metavar="THREAD_ID",
+        help="Get all PiNs for a thread including related file pins",
+    )
+    parser.add_argument(
+        "--session-pins",
+        metavar="SESSION_ID",
+        help="Get all PiNs for a session including related file pins",
     )
     parser.add_argument(
         "--from",
@@ -718,10 +860,20 @@ def main():
         cmd_update(store, args)
     elif args.list:
         cmd_list(store, args)
+    elif args.read:
+        cmd_read(store, args)
     elif args.recent:
         cmd_recent(store, args)
     elif args.search:
         cmd_search(store, args)
+    elif args.search_thread:
+        cmd_search_thread(store, args)
+    elif args.search_session:
+        cmd_search_session(store, args)
+    elif args.thread_pins:
+        cmd_thread_pins(store, args)
+    elif args.session_pins:
+        cmd_session_pins(store, args)
     elif args.count:
         cmd_count(store, args)
     elif args.link:
