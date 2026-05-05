@@ -28,9 +28,91 @@ from typing import Dict, List, Any, Optional, Tuple
 # Resolve paths
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)
+sys.path.insert(0, os.path.join(script_dir, ".."))  # for eml_harness
 from coordinates import CoordinateStore
 
-DATABASE_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db")
+# ─── EML Tree Constraint Layer ───────────────────────────────
+# Optional: enforce EML tree structure on agent tool calls
+# This converts JSON tool calls to EML trees and blocks anti-patterns
+
+try:
+    from eml_harness import EMLTreeBuilder, EMLTreeEvaluator, analyze_tree, detect_spiral
+    from eml_evolution_engine import EMLNodeFactory, EMLEvolutionEngine
+    _EML_AVAILABLE = True
+except ImportError:
+    _EML_AVAILABLE = False
+
+
+# ─── Pattern Detection & Recovery Guidance (EML v3) ──────────
+
+class PatternDetector:
+    """Detects failure patterns in tool call sequences and suggests recovery."""
+
+    @staticmethod
+    def detect_recent_pattern(tool_calls: List[Dict], window: int = 3) -> Optional[str]:
+        """Check the last N tool calls for known failure patterns."""
+        if len(tool_calls) < 2:
+            return None
+
+        recent = tool_calls[-window:]
+        names = [tc["name"] for tc in recent]
+
+        # Pattern: consecutive verifications without edit
+        verify_tools = {"run_command", "record_test", "record_edit"}
+        if len(names) >= 2 and all(n in verify_tools for n in names[-2:]):
+            return "consecutive_verify"
+
+        # Pattern: re-read same file
+        read_tools = {"read_file", "partial_read"}
+        if len(recent) >= 2:
+            last_file = recent[-1].get("args", {}).get("file", "")
+            prev_file = recent[-2].get("args", {}).get("file", "")
+            if last_file and last_file == prev_file and names[-1] in read_tools and names[-2] in read_tools:
+                return "re_read"
+
+        # Pattern: explore loop (grep -> read -> grep -> read)
+        if len(names) >= 4:
+            explore_tools = {"targeted_grep", "read_file", "partial_read"}
+            if all(n in explore_tools for n in names[-4:]):
+                return "explore_loop"
+
+        # Pattern: mcm_recall loop
+        if len(names) >= 2 and all(n == "mcm_recall" for n in names[-2:]):
+            return "recall_loop"
+
+        return None
+
+    @staticmethod
+    def get_guidance(pattern: str, target_file: str = "") -> str:
+        """Return a brief recovery guidance message for a detected pattern."""
+        guidance_map = {
+            "consecutive_verify": (
+                "[EML Guidance] You just ran two verification/reflection tools in a row. "
+                "If your edit was correct, use `record_edit` and `record_test` to finish. "
+                "If you need to fix something, call `edit_file` now — don't verify again."
+            ),
+            "re_read": (
+                "[EML Guidance] You just re-read a file you already read. "
+                "Use `targeted_grep` or `run_command` with grep/sed to find specific lines. "
+                "If you already edited this file, proceed to verify and record."
+            ),
+            "explore_loop": (
+                "[EML Guidance] You've been exploring for 4+ turns. Time to act. "
+                f"Call `edit_file` on {target_file} to make the change, then verify."
+            ),
+            "recall_loop": (
+                "[EML Guidance] You just called mcm_recall twice. The knowledge is in your context. "
+                f"Proceed to `edit_file` on {target_file} now."
+            ),
+        }
+        return guidance_map.get(pattern, "")
+
+
+# Global pattern detector instance
+_pattern_detector = PatternDetector()
+
+
+DATABASE_PATH = os.path.join(script_dir, "..", "data", "databases", "coordinates.db.local")
 
 # ─── Reasoning Injection Config ──────────────────────────────
 # Loads feature flags from behavior_primitives.json for experiment A/B testing
@@ -498,6 +580,74 @@ def build_task_reasoning(task_id: str, config: dict) -> str:
     return f"\n\n{reasoning}"
 
 
+def build_pheromone_routing(task_id: str) -> str:
+    """Build pheromone routing guidance from DB experiment history.
+    
+    Queries the coordinate DB for successful runs on the same task,
+    finds the most efficient path (fewest tokens), and builds an
+    EML tree representation of that path for informational context.
+    
+    This is NON-BLOCKING guidance. The agent can follow it or ignore it.
+    """
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        runs = store.get_experiment_runs(task_id=task_id, completed_only=True, limit=5)
+        if not runs:
+            return ""
+        
+        # Find the most efficient successful run (fewest tokens)
+        best_run = min(runs, key=lambda r: r.get("input_tokens", 999999))
+        tool_calls = json.loads(best_run.get("tool_calls", "[]"))
+        
+        if not tool_calls:
+            return ""
+        
+        # Build EML tree from the tool sequence
+        # Use the mcm_eml_bridge if available
+        tree_str = ""
+        if _EML_AVAILABLE:
+            try:
+                from mcm_eml_bridge import MCMtoEMLConverter
+                converter = MCMtoEMLConverter()
+                eml_tree = converter.convert_sequence(tool_calls)
+                if eml_tree:
+                    tree_str = f"\nEML Tree: {eml_tree.to_json()}"
+            except Exception:
+                pass
+        
+        # Build human-readable path summary
+        path_tools = [tc.get("name", "?") for tc in tool_calls]
+        path_summary = " → ".join(path_tools)
+        
+        tokens = best_run.get("input_tokens", 0)
+        turns = best_run.get("turns", 0)
+        
+        return (
+            f"\n\n🧭 PHEROMONE ROUTING (from {len(runs)} successful runs):\n"
+            f"Most efficient path: {path_summary}\n"
+            f"Tokens: {tokens}, Turns: {turns}{tree_str}"
+        )
+    except Exception:
+        return ""
+
+
+def _load_pheromone_path(task_id: str) -> List[str]:
+    """Query best successful run for task_id, return tool name sequence for turn-by-turn guidance.
+    
+    Returns [] if no historical data exists — pheromone gracefully degrades to silent.
+    """
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        runs = store.get_experiment_runs(task_id=task_id, completed_only=True, limit=10)
+        if not runs:
+            return []
+        best = min(runs, key=lambda r: r.get("input_tokens", 999999))
+        tool_calls = json.loads(best.get("tool_calls", "[]"))
+        return [tc.get("name", "") for tc in tool_calls]
+    except Exception:
+        return []
+
+
 def build_event_reasoning(file_path: str, config: dict) -> str:
     """Build reasoning from coordinate events (Layer E: Event Reasoning).
     
@@ -641,7 +791,9 @@ def build_navigate_reasoning(file_path: str, config: dict) -> str:
         pin_count = len(pin_results) if pin_results else 0
         decision_count = sum(1 for p in (pin_results or []) if p.get("pin_type") == "decision")
     except Exception:
-        pass
+        pin_results = []
+        pin_count = 0
+        decision_count = 0
     
     lines = []
     
@@ -1005,12 +1157,16 @@ def call_lm_studio(
     import urllib.request
     import urllib.error
 
-    # Route MiniMax models through the OpenCode Go proxy
-    if model == MINIMAX_MODEL:
-        _load_minimax_credentials()
-        base_url = _OPENCODE_BASE_URL or "https://opencode.ai/zen/go/v1"
-        api_key = _OPENCODE_API_KEY or ""
+    # Route all models through OpenCode Go proxy when credentials are available
+    _load_minimax_credentials()
+    if _OPENCODE_API_KEY and _OPENCODE_BASE_URL:
+        base_url = _OPENCODE_BASE_URL
+        api_key = _OPENCODE_API_KEY
+    elif model == MINIMAX_MODEL:
+        base_url = "https://opencode.ai/zen/go/v1"
+        api_key = ""
 
+    if api_key and base_url.startswith("https://opencode"):
         data = {
             "model": model,
             "messages": messages,
@@ -1318,6 +1474,155 @@ MCM_TOOLS = [
             },
         },
     },
+    # ─── Precision Tools (EML-native) ────────────────────────────
+    # These tools are naturally more targeted than full file reads,
+    # reducing token usage by design rather than by constraint.
+    {
+        "type": "function",
+        "function": {
+            "name": "targeted_grep",
+            "description": "Search for a pattern in a file and return ONLY matching lines with line numbers. Much more efficient than re-reading the entire file. Use this when you need to find specific functions, variables, or patterns.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file": {"type": "string", "description": "Path to the file to search"},
+                    "pattern": {"type": "string", "description": "Regex or literal pattern to search for"},
+                    "context": {"type": "number", "description": "Number of context lines around each match", "default": 2},
+                },
+                "required": ["file", "pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "targeted_sed",
+            "description": "Apply a sed command to a file for targeted line-level edits. Use this when you know the exact line number or pattern to modify, without reading the entire file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file": {"type": "string", "description": "Path to the file to edit"},
+                    "command": {"type": "string", "description": "sed command (e.g., 's/old/new/', '3d', '5i\\new line')"},
+                },
+                "required": ["file", "command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "partial_read",
+            "description": "Read a specific line range from a file. Use this instead of read_file when you only need a section of code (e.g., a specific function). Much more token-efficient than reading the entire file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file": {"type": "string", "description": "Path to the file"},
+                    "start_line": {"type": "number", "description": "Starting line number (1-indexed)"},
+                    "end_line": {"type": "number", "description": "Ending line number (inclusive)"},
+                },
+                "required": ["file", "start_line", "end_line"],
+            },
+        },
+    },
+    # ─── EML-Native Tools ────────────────────────────────────────
+    {
+        "type": "function",
+        "function": {
+            "name": "eml_tree_call",
+            "description": "Execute multiple operations as an EML tree in a single call. Instead of making individual tool calls, compose a tree of operations: [\"eml\", left_context, right_operation]. The tree is evaluated left-to-right, with each leaf being an operation dict. This is the native EML format — more expressive and compact than individual JSON tool calls.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tree": {
+                        "type": "object",
+                        "description": "EML tree: {\"eml\": [left, right]} where leaves are operation dicts like {\"op\": \"navigate\", \"file\": \"path.py\"} or nested eml nodes",
+                    },
+                },
+                "required": ["tree"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "define_leaf_type",
+            "description": "Define a new leaf node type for EML trees. This lets you invent new operations that don't exist in the standard toolset. The new type becomes available for use in eml_tree_call. Example: define 'scaffold' for generating boilerplate, or 'lint' for style checking.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name of the new leaf type"},
+                    "required_fields": {"type": "array", "items": {"type": "string"}, "description": "Required fields for this leaf type"},
+                    "optional_fields": {"type": "array", "items": {"type": "string"}, "description": "Optional fields"},
+                    "category": {"type": "string", "enum": ["think", "act", "reflect", "meta"], "description": "Category of the operation"},
+                    "description": {"type": "string", "description": "What this operation does and when to use it"},
+                },
+                "required": ["name", "required_fields", "category", "description"],
+            },
+        },
+    },
+    # ─── Thread/Session-Aware Search Tools ───────────────────────
+    {
+        "type": "function",
+        "function": {
+            "name": "pin_search_thread",
+            "description": "Search PiNs by thread ID. Use this instead of broad keyword search when you want context from a specific conversation thread. More precise than pin_search for continuity.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "thread_id": {"type": "string", "description": "Thread ID to filter by"},
+                    "query": {"type": "string", "description": "Optional keyword query to filter within the thread"},
+                    "limit": {"type": "number", "description": "Max results", "default": 20},
+                },
+                "required": ["thread_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "pin_search_session",
+            "description": "Search PiNs by session ID. Use this to find knowledge from a specific session. More precise than broad keyword search.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "Session ID to filter by"},
+                    "query": {"type": "string", "description": "Optional keyword query to filter within the session"},
+                    "limit": {"type": "number", "description": "Max results", "default": 20},
+                },
+                "required": ["session_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_pheromone_routes",
+            "description": "Get pheromone routes (successful paths) from the coordinate DB. Use this to discover which files/workflows have high success rates. If file_path is provided, only returns routes involving that file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Optional file path to filter routes"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_operation",
+            "description": "Propose a new operation/leaf type based on patterns you observe. If you find yourself doing the same sequence of operations repeatedly, propose a combined operation. The system will evaluate it for inclusion.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name of the proposed operation"},
+                    "description": {"type": "string", "description": "What this operation does and when to use it"},
+                    "required_fields": {"type": "array", "items": {"type": "string"}, "description": "Required parameters"},
+                    "category": {"type": "string", "enum": ["think", "act", "reflect", "meta"], "description": "Category"},
+                },
+                "required": ["name", "description"],
+            },
+        },
+    },
 ]
 
 
@@ -1473,6 +1778,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                     coords_from=["toolpath"],
                     coords_to=["context"],
                     insight=f"navigate: {file_path}",
+                    session_id=store.get_current_session_id(),
                 )
                 # Get pheromone routes for context
                 routes = store.get_pheromone_routes()
@@ -1554,13 +1860,46 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                 )
             except Exception:
                 pass
+            # Track that test was recorded for completion detection
+            if not hasattr(execute_tool_call, "_test_recorded"):
+                execute_tool_call._test_recorded = False
+            execute_tool_call._test_recorded = True
             return result.stdout.strip() or result.stderr.strip() or "Test recorded"
 
         elif tool_name == "mcm_compress":
-            # Before compacting, save what the model knows to the DB
-            # This gives mcm_recall something to find — navigational truth
-            # Create a pin with the file content and task context
+            # Guardrails: prevent premature compression that causes context loss & re-navigation loops
             current_task_id = getattr(execute_tool_call, "current_task_id", "unknown")
+            current_target_file = getattr(execute_tool_call, "current_target_file", "")
+            current_turn = getattr(execute_tool_call, "current_turn", 0)
+            files_written = getattr(execute_tool_call, "files_written", set())
+            has_edited = current_target_file in files_written
+            
+            # Determine complexity from explicit task field (falls back to keyword detection)
+            task_info = TASKS.get(current_task_id, {})
+            task_complexity = task_info.get("complexity", "")
+            if task_complexity:
+                is_complex = task_complexity == "complex"
+            else:
+                task_prompt = task_info.get("prompt", "").lower()
+                is_complex = "refactor" in task_prompt or "compress" in task_prompt or "signature" in task_prompt
+            min_turns_before_compress = 8 if is_complex else 5
+            
+            if not has_edited:
+                return (
+                    f"BLOCKED: You haven't edited {current_target_file} yet. "
+                    f"Compressing now would lose all context — you'd have to re-navigate and re-read the file. "
+                    f"DO THIS INSTEAD: If you already read the file, use partial_read({current_target_file}, start_line=X, end_line=Y) to see specific lines, "
+                    f"then call edit_file() to make your changes. You do NOT need to re-read the entire file."
+                )
+            
+            if current_turn < min_turns_before_compress:
+                remaining = min_turns_before_compress - current_turn
+                return (
+                    f"BLOCKED: You're only {remaining} turns past your edit. "
+                    f"Context is still fresh — compressing now would waste turns on re-navigation. "
+                    f"Continue with run_command() to verify, then record_edit() and record_test() to complete."
+                )
+            # Before compacting, save what the model knows to the DB
             current_target_file = getattr(execute_tool_call, "current_target_file", "")
             pin_title = f"compress_checkpoint_{current_task_id}"
             pin_content_parts = []
@@ -1843,9 +2182,9 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                         content[:200]
                         + f"\n\n⚠️ STOP: You have read {file_path} {read_count} times. Do NOT re-read. Use run_command with grep/sed for specific lines. Proceed to edit_file."
                     )
-                elif len(content) > 3000:
+                elif len(content) > 2500:
                     content = (
-                        content[:3000]
+                        content[:2500]
                         + f"\n... (truncated, {len(content)} total chars)"
                     )
                 # Inject task reasoning on first read of target file for complex tasks
@@ -1857,6 +2196,27 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                         task_reasoning = build_task_reasoning(current_task_id, current_config)
                         if task_reasoning:
                             content += f"\n{task_reasoning}"
+                
+                # ─── Completion Optimization: Post-Read Guidance ────────────
+                # After reading the target file for the first time, strongly encourage
+                # the agent to proceed to edit rather than re-reading or exploring
+                if read_count == 1:
+                    target_file = TASKS.get(current_task_id, {}).get("target_file", "")
+                    if target_file and file_path.endswith(target_file.split("/")[-1]):
+                        content += (
+                            f"\n\n🎯 TASK GUIDANCE: You have read the target file '{file_path}'. "
+                            f"Your NEXT action MUST be edit_file() to implement the task. "
+                            f"Do NOT read other files. Do NOT verify yet. Edit FIRST, then verify. "
+                            f"After edit, call run_command() to verify, then record_edit() and record_test()."
+                        )
+                    else:
+                        # Non-target file read — still encourage moving forward
+                        content += (
+                            f"\n\n📍 CONTEXT FILE: You have read '{file_path}' for context. "
+                            f"Return to the target file and proceed with edit_file(). "
+                            f"Do NOT re-read this file."
+                        )
+                
                 return content
             except FileNotFoundError:
                 return f"Error: File not found: {file_path}"
@@ -1914,7 +2274,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                     output += f"\nExit code: {result.returncode}"
                     if result.stderr.strip():
                         output += f"\nStderr: {result.stderr.strip()[:500]}"
-                return output[:2000]  # Truncate
+                return output[:1500]  # Truncate
             except subprocess.TimeoutExpired:
                 return "Error: Command timed out"
             except Exception as e:
@@ -1933,11 +2293,265 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                 new_content = content.replace(old_text, new_text, 1)
                 with open(full_path, "w") as f:
                     f.write(new_content)
-                return f"Edited {file_path}: replaced {len(old_text)} chars with {len(new_text)} chars"
+                # ─── Pre-edit verification: show function signature context ──
+                # Find the edit location and extract surrounding function signatures
+                context_verify = ""
+                try:
+                    lines = content.split("\n")
+                    old_lines = old_text.split("\n")
+                    # Find which line old_text starts on
+                    match_idx = content.index(old_text)
+                    line_num = content[:match_idx].count("\n") + 1
+                    # Find nearest def/class above and nearby context
+                    nearest_def = ""
+                    for i in range(line_num - 1, max(line_num - 40, 0), -1):
+                        if i < len(lines) and (lines[i].strip().startswith("def ") or lines[i].strip().startswith("class ")):
+                            nearest_def = f"  L{i+1}: {lines[i].strip()}"
+                            break
+                    # Extract 3 lines of context around the edit
+                    ctx_start = max(line_num - 2, 1)
+                    ctx_end = min(line_num + len(old_lines) + 1, len(lines))
+                    ctx_lines = []
+                    for i in range(ctx_start - 1, ctx_end):
+                        if i < len(lines):
+                            ctx_lines.append(f"  L{i+1}: {lines[i]}")
+                    context_verify = (
+                        f"\n\n📋 PRE-EDIT CONTEXT:\n"
+                        f"Editing at lines {line_num}-{line_num + len(old_lines) - 1} of {len(lines)} in {file_path}\n"
+                    )
+                    if nearest_def:
+                        context_verify += f"Nearest function/class above: {nearest_def}\n"
+                    context_verify += f"Context around edit:\n" + "\n".join(ctx_lines)
+                except Exception:
+                    pass
+                return f"Edited {file_path}: replaced {len(old_text)} chars with {len(new_text)} chars{context_verify}"
             except FileNotFoundError:
                 return f"Error: File not found: {file_path}"
             except Exception as e:
                 return f"Error editing file: {str(e)}"
+
+        # ─── Precision Tool Handlers ─────────────────────────────────
+        elif tool_name == "targeted_grep":
+            file_path = tool_args.get("file", "")
+            pattern = tool_args.get("pattern", "")
+            context_lines = tool_args.get("context", 2)
+            full_path = os.path.join(script_dir, "..", file_path)
+            try:
+                if os.name == "nt":
+                    # Windows: use findstr (context lines not supported, return matching lines + 2 context manually)
+                    result = subprocess.run(
+                        ["findstr", "/n", "/i", pattern, full_path],
+                        capture_output=True, text=True, timeout=10, shell=True
+                    )
+                    output = result.stdout.strip()
+                    if not output:
+                        # Try PowerShell Select-String
+                        result2 = subprocess.run(
+                            ["powershell", "-Command",
+                             f"Select-String -Path '{full_path}' -Pattern '{pattern}' | Select-Object -First 20"],
+                            capture_output=True, text=True, timeout=10
+                        )
+                        output = result2.stdout.strip()
+                else:
+                    result = subprocess.run(
+                        ["grep", "-n", "-C", str(context_lines), pattern, full_path],
+                        capture_output=True, text=True, timeout=10
+                    )
+                    output = result.stdout.strip()
+                if not output:
+                    output = f"No matches for '{pattern}' in {file_path}"
+                return f"Grep results for '{pattern}' in {file_path}:\n{output}"
+            except Exception as e:
+                return f"Error in targeted_grep: {str(e)}"
+
+        elif tool_name == "targeted_sed":
+            file_path = tool_args.get("file", "")
+            command = tool_args.get("command", "")
+            full_path = os.path.join(script_dir, "..", file_path)
+            try:
+                if os.name == "nt":
+                    # Windows: use PowerShell to replace
+                    # Command format: s/old/new/ or s/old/new/g
+                    sed_cmd = command.strip()
+                    if sed_cmd.startswith("s/") and len(sed_cmd) > 3:
+                        parts = sed_cmd[2:].rsplit("/", 2)
+                        if len(parts) >= 2:
+                            old, new = parts[0], parts[1]
+                            ps_cmd = f"(Get-Content '{full_path}') -replace '{old}','{new}' | Set-Content '{full_path}'"
+                            subprocess.run(
+                                ["powershell", "-Command", ps_cmd],
+                                capture_output=True, text=True, timeout=10
+                            )
+                            return f"Applied sed (text replace) to {file_path}"
+                    return f"targeted_sed not supported on Windows: {command}"
+                else:
+                    result = subprocess.run(
+                        ["sed", "-i", command, full_path],
+                        capture_output=True, text=True, timeout=10
+                    )
+                    if result.returncode == 0:
+                        return f"Applied sed '{command}' to {file_path}"
+                    else:
+                        return f"sed error: {result.stderr.strip()}"
+            except Exception as e:
+                return f"Error in targeted_sed: {str(e)}"
+
+        elif tool_name == "partial_read":
+            file_path = tool_args.get("file", "")
+            start_line = tool_args.get("start_line", 1)
+            end_line = tool_args.get("end_line", start_line + 20)
+            full_path = os.path.join(script_dir, "..", file_path)
+            try:
+                with open(full_path, "r") as f:
+                    lines = f.readlines()
+                start = max(0, start_line - 1)
+                end = min(len(lines), end_line)
+                selected = lines[start:end]
+                output = "".join(f"{i + 1}: {line}" for i, line in enumerate(selected, start=start))
+                return f"Lines {start_line}-{end} of {file_path}:\n{output}"
+            except FileNotFoundError:
+                return f"Error: File not found: {file_path}"
+            except Exception as e:
+                return f"Error in partial_read: {str(e)}"
+
+        # ─── EML-Native Tool Handlers ────────────────────────────────
+        elif tool_name == "eml_tree_call":
+            tree = tool_args.get("tree", {})
+            if not _EML_AVAILABLE:
+                return "Error: EML engine not available"
+            try:
+                from eml_harness import EMLTreeEvaluator
+                from eml_evolution_engine import EMLNodeFactory
+                evaluator = EMLTreeEvaluator()
+                factory = EMLNodeFactory()
+                # Evaluate the tree to get a sequence of operations
+                ops = evaluator.evaluate(tree, factory)
+                results = []
+                for op in ops:
+                    op_name = op.get("op", "")
+                    op_args = {k: v for k, v in op.items() if k != "op"}
+                    # Map EML op names to tool names
+                    name_map = {
+                        "navigate": "navigate", "read": "read_file",
+                        "edit": "edit_file", "write": "write_file",
+                        "verify": "run_command", "record_edit": "record_edit",
+                        "record_test": "record_test", "get_state": "get_session",
+                        "compress": "mcm_compress", "recall": "mcm_recall",
+                        "pin_search": "pin_search", "pin_add": "pin_add",
+                    }
+                    tool_name_mapped = name_map.get(op_name, op_name)
+                    result = execute_tool_call(tool_name_mapped, op_args)
+                    results.append(f"{tool_name_mapped}: {result[:200]}")
+                return f"EML tree executed {len(ops)} operations:\n" + "\n".join(results)
+            except Exception as e:
+                return f"Error evaluating EML tree: {str(e)}"
+
+        elif tool_name == "define_leaf_type":
+            if not _EML_AVAILABLE:
+                return "Error: EML engine not available"
+            try:
+                from eml_evolution_engine import EMLNodeFactory
+                factory = EMLNodeFactory()
+                name = tool_args.get("name", "")
+                required = tool_args.get("required_fields", [])
+                optional = tool_args.get("optional_fields", [])
+                category = tool_args.get("category", "action")
+                desc = tool_args.get("description", "")
+                factory.register(
+                    name=name,
+                    required=required,
+                    optional=optional,
+                    category=category,
+                )
+                return f"Leaf type '{name}' registered. Category: {category}. Description: {desc}. Use it in eml_tree_call with op='{name}'."
+            except Exception as e:
+                return f"Error defining leaf type: {str(e)}"
+
+        # ─── Thread/Session-Aware Search Tools ───────────────────────
+        elif tool_name == "pin_search_thread":
+            thread_id = tool_args.get("thread_id", "")
+            query = tool_args.get("query", "")
+            limit = str(tool_args.get("limit", 20))
+            if not thread_id:
+                return "Error: thread_id is required"
+            try:
+                store = CoordinateStore(DATABASE_PATH)
+                results = store.search_pins_by_thread(
+                    thread_id=thread_id, query=query, limit=int(limit), validate=False
+                )
+                if not results:
+                    return f"No PiNs found for thread '{thread_id}'" + (f" matching '{query}'" if query else "")
+                lines = [f"PiNs for thread '{thread_id}' ({len(results)} results):"]
+                for p in results:
+                    lines.append(f"  {p['pin_id']} [{p['pin_type']}] {p['title']}")
+                    preview = (p.get("content") or "").strip()[:80].replace("\n", " ")
+                    if preview:
+                        lines.append(f"    {preview}...")
+                return "\n".join(lines)
+            except Exception as e:
+                return f"Error searching thread pins: {str(e)}"
+
+        elif tool_name == "pin_search_session":
+            session_id = tool_args.get("session_id", "")
+            query = tool_args.get("query", "")
+            limit = str(tool_args.get("limit", 20))
+            if not session_id:
+                return "Error: session_id is required"
+            try:
+                store = CoordinateStore(DATABASE_PATH)
+                results = store.search_pins_by_session(
+                    session_id=session_id, query=query, limit=int(limit), validate=False
+                )
+                if not results:
+                    return f"No PiNs found for session '{session_id}'" + (f" matching '{query}'" if query else "")
+                lines = [f"PiNs for session '{session_id}' ({len(results)} results):"]
+                for p in results:
+                    lines.append(f"  {p['pin_id']} [{p['pin_type']}] {p['title']}")
+                    preview = (p.get("content") or "").strip()[:80].replace("\n", " ")
+                    if preview:
+                        lines.append(f"    {preview}...")
+                return "\n".join(lines)
+            except Exception as e:
+                return f"Error searching session pins: {str(e)}"
+
+        elif tool_name == "get_pheromone_routes":
+            file_path = tool_args.get("file_path", "")
+            try:
+                store = CoordinateStore(DATABASE_PATH)
+                routes = store.get_pheromone_routes()
+                if file_path:
+                    routes = [r for r in routes if file_path in r.get("source_path", "") or file_path in r.get("target_path", "")]
+                if not routes:
+                    return f"No pheromone routes found" + (f" for {file_path}" if file_path else "")
+                lines = [f"Pheromone routes ({len(routes)}):"]
+                for r in sorted(routes, key=lambda x: x.get("weight", 0), reverse=True)[:10]:
+                    src = r.get("source_path", "?")
+                    tgt = r.get("target_path", "?")
+                    weight = r.get("weight", 0)
+                    success = r.get("success_count", 0)
+                    lines.append(f"  {src} → {tgt}  weight={weight:.2f}  successes={success}")
+                return "\n".join(lines)
+            except Exception as e:
+                return f"Error getting pheromone routes: {str(e)}"
+
+        elif tool_name == "propose_operation":
+            name = tool_args.get("name", "")
+            description = tool_args.get("description", "")
+            required_fields = tool_args.get("required_fields", [])
+            category = tool_args.get("category", "act")
+            if not name or not description:
+                return "Error: name and description are required"
+            if not hasattr(execute_tool_call, "_proposed_operations"):
+                execute_tool_call._proposed_operations = []
+            proposal = {
+                "name": name,
+                "description": description,
+                "required_fields": required_fields,
+                "category": category,
+                "status": "proposed",
+            }
+            execute_tool_call._proposed_operations.append(proposal)
+            return f"Operation '{name}' proposed ({category}). It will be evaluated for inclusion in the toolset. Total proposals: {len(execute_tool_call._proposed_operations)}"
 
         else:
             return f"Unknown tool: {tool_name}"
@@ -2041,6 +2655,7 @@ TASKS = {
     },
     "E": {
         "name": "Add subtract function (small file)",
+        "complexity": "simple",
         "prompt": (
             "Add a `subtract(a, b)` function to `bootstrap/target_small.py`. "
             "It should return a - b. Place it after the existing `add` function.\n\n"
@@ -2082,6 +2697,7 @@ TASKS = {
     },
     "G": {
         "name": "Add find_by_name method (medium file)",
+        "complexity": "simple",
         "prompt": (
             "Add a `find_by_name(items: list, name: str) -> list` function to `bootstrap/target_medium.py`. "
             "It should search through a list of Item objects and return all items whose name contains "
@@ -2124,6 +2740,7 @@ TASKS = {
     },
     "I": {
         "name": "Add export_to_csv function (medium file)",
+        "complexity": "simple",
         "prompt": (
             "Add an `export_to_csv(items: list, filepath: str) -> None` function to `bootstrap/target_medium.py`. "
             "It should write items to a CSV file with columns: name, value, category. "
@@ -2166,6 +2783,7 @@ TASKS = {
     },
     "K": {
         "name": "Refactor search_products to support sorting (large file)",
+        "complexity": "complex",
         "prompt": (
             "Refactor the `search_products` method in `bootstrap/target_large.py`. "
             "Currently it takes (query, category). Change the signature to "
@@ -2294,6 +2912,7 @@ TASKS = {
     },
     "Q": {
         "name": "Add function WITH compress (prescriptive)",
+        "complexity": "simple",
         "prompt": (
             "Add a `restock_product(self, product_id: str, quantity: int) -> bool` method to the Store class in "
             "`bootstrap/target_large.py`. It should restock a product by adding quantity to its inventory. "
@@ -2301,14 +2920,11 @@ TASKS = {
             "WORKFLOW:\n"
             "1. navigate() to get context\n"
             "2. read_file() to see the code ONCE\n"
-            "3. mcm_compress() to free context — call this BEFORE editing\n"
-            "4. mcm_recall() to recover knowledge about the file\n"
-            "5. edit_file() to make the change — use grep/sed if you need specific lines\n"
-            "6. run_command() to verify\n"
-            "7. record_edit() and record_test()\n\n"
-            "IMPORTANT: Call mcm_compress() AFTER reading the file but BEFORE editing. "
-            "After mcm_recall(), use edit_file() directly — do NOT re-read the entire file. "
-            "Use grep/sed for targeted reads only."
+            "3. edit_file() to make the change\n"
+            "4. run_command() to verify\n"
+            "5. record_edit() and record_test()\n\n"
+            "IMPORTANT: Make the edit FIRST. Do NOT compress before editing. "
+            "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
         "expected_tools": [
@@ -2325,6 +2941,7 @@ TASKS = {
     },
     "R": {
         "name": "Refactor WITH compress (prescriptive)",
+        "complexity": "complex",
         "prompt": (
             "Refactor the `search_products` method in `bootstrap/target_large.py`. "
             "Currently it takes (query, category). Change the signature to "
@@ -2334,16 +2951,14 @@ TASKS = {
             "WORKFLOW:\n"
             "1. navigate() to get context\n"
             "2. read_file() to see the code ONCE\n"
-            "3. mcm_compress() to free context — call this BEFORE editing\n"
-            "4. mcm_recall() to recover knowledge about the file\n"
-            "5. edit_file() to make the change — use grep/sed if you need specific lines\n"
-            "6. run_command() to verify\n"
-            "7. record_edit() and record_test()\n\n"
-            "IMPORTANT: Call mcm_compress() AFTER reading the file but BEFORE editing. "
-            "After mcm_recall(), use edit_file() directly — do NOT re-read the entire file. "
-            "Use grep/sed for targeted reads only."
+            "3. edit_file() to make the change\n"
+            "4. run_command() to verify\n"
+            "5. record_edit() and record_test()\n\n"
+            "IMPORTANT: Make the edit FIRST. Do NOT compress before editing. "
+            "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
+        "complexity": "complex",
         "expected_tools": [
             "navigate",
             "read_file",
@@ -2358,6 +2973,7 @@ TASKS = {
     },
     "S": {
         "name": "Add find_users_by_city method (large file, prescriptive)",
+        "complexity": "simple",
         "prompt": (
             "Add a `find_users_by_city(self, city: str) -> list[User]` method to the Store class in "
             "`bootstrap/target_large.py`. It should find users whose primary address city matches "
@@ -2379,6 +2995,7 @@ TASKS = {
     },
     "T": {
         "name": "Refactor search_products (large file, prescriptive)",
+        "complexity": "complex",
         "prompt": (
             "Refactor the `search_products` method in `bootstrap/target_large.py`. "
             "Currently it takes (query, category). Change the signature to "
@@ -2402,6 +3019,7 @@ TASKS = {
     },
     "U": {
         "name": "Add method + compress (large file, prescriptive)",
+        "complexity": "simple",
         "prompt": (
             "Add a `restock_product(self, product_id: str, quantity: int) -> bool` method to the Store class in "
             "`bootstrap/target_large.py`. It should restock a product by adding quantity to its inventory. "
@@ -2409,14 +3027,11 @@ TASKS = {
             "WORKFLOW:\n"
             "1. navigate() to get context\n"
             "2. read_file() to see the code ONCE\n"
-            "3. mcm_compress() to free context — call this BEFORE editing\n"
-            "4. mcm_recall() to recover knowledge about the file\n"
-            "5. edit_file() to make the change — use grep/sed if you need specific lines\n"
-            "6. run_command() to verify\n"
-            "7. record_edit() and record_test()\n\n"
-            "IMPORTANT: Call mcm_compress() AFTER reading the file but BEFORE editing. "
-            "After mcm_recall(), use edit_file() directly — do NOT re-read the entire file. "
-            "Use grep/sed for targeted reads only."
+            "3. edit_file() to make the change\n"
+            "4. run_command() to verify\n"
+            "5. record_edit() and record_test()\n\n"
+            "IMPORTANT: Make the edit FIRST. Do NOT compress before editing. "
+            "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
         "expected_tools": [
@@ -2433,23 +3048,22 @@ TASKS = {
     },
     "V": {
         "name": "Refactor + compress (large file, prescriptive)",
+        "complexity": "complex",
         "prompt": (
-            "Refactor the `search_products` method in `bootstrap/target_large.py`. "
-            "Currently it takes (query, category). Change the signature to "
-            "`search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', "
-            "descending: bool = False) -> list[Product]`. Add sorting by 'name', 'price', or 'relevance'. "
-            "Keep backward compatibility — existing calls without sort_by should work the same.\n\n"
+            "Refactor the `get_products_by_category` method in `bootstrap/target_large.py`. "
+            "Currently it takes (category). Change the signature to "
+            "`get_products_by_category(self, category: str, sort_by: str = 'name', "
+            "descending: bool = False, limit: int | None = None) -> list[Product]`. "
+            "Add sorting by 'name', 'price', 'stock' (via check_stock), and optional result limiting. "
+            "Keep backward compatibility — existing calls with just category should work the same.\n\n"
             "WORKFLOW:\n"
             "1. navigate() to get context\n"
             "2. read_file() to see the code ONCE\n"
-            "3. mcm_compress() to free context — call this BEFORE editing\n"
-            "4. mcm_recall() to recover knowledge about the file\n"
-            "5. edit_file() to make the change — use grep/sed if you need specific lines\n"
-            "6. run_command() to verify\n"
-            "7. record_edit() and record_test()\n\n"
-            "IMPORTANT: Call mcm_compress() AFTER reading the file but BEFORE editing. "
-            "After mcm_recall(), use edit_file() directly — do NOT re-read the entire file. "
-            "Use grep/sed for targeted reads only."
+            "3. edit_file() to make the change\n"
+            "4. run_command() to verify\n"
+            "5. record_edit() and record_test()\n\n"
+            "IMPORTANT: Make the edit FIRST. Do NOT compress before editing. "
+            "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
         "expected_tools": [
@@ -2462,7 +3076,7 @@ TASKS = {
             "mcm_compress",
             "mcm_recall",
         ],
-        "description": "Prescriptive test: refactor then compress+recall",
+        "description": "Prescriptive test: refactor get_products_by_category then compress+recall (different function from T to avoid pollution)",
     },
     "W": {
         "name": "Cross-session resume test (large file)",
@@ -2775,6 +3389,39 @@ SYSTEM_PROMPTS = {
         "Follow the reasoning guidance injected in tool responses — it tells you what to do based on current state.\n"
         "Key rules: navigate() before editing, verify after editing, record_edit() and record_test() to track work."
     ),
+    "eml": (
+        "You are an MCM (Model Context Memory) agent with EML tree capabilities.\n\n"
+        "EML TREE FORMAT — Native Tool Calling:\n"
+        "You can express operations as EML trees using eml_tree_call. A tree is:\n"
+        "    {\"eml\": [left_context, right_operation]}\n\n"
+        "Where `left` is your current state and `right` is the operation to perform.\n"
+        "This is MORE expressive than individual tool calls — you can chain operations\n"
+        "and the system evaluates them left-to-right.\n\n"
+        "Example — adding a function as an EML tree:\n"
+        '    {"eml": [{"op": "navigate", "file": "target.py"}, {"op": "read", "file": "target.py"}]}\n'
+        '    {"eml": [navigate_result, {"op": "edit", "file": "target.py", "old": "...", "new": "..."}]}\n'
+        '    {"eml": [edit_result, {"op": "verify", "cmd": "python3 -c ..."}]}\n'
+        '    {"eml": [verify_result, {"op": "record_test", "file": "target.py", "result": "pass"}]}\n\n'
+        "DYNAMIC LEAF CREATION — Invent New Operations:\n"
+        "If you need an operation that doesn't exist, define it with define_leaf_type():\n"
+        '    define_leaf_type(name="lint", required_fields=["file"], category="reflect",\n'
+        '                     description="Run a linter on a file")\n'
+        "Then use it in your EML trees: {\"op\": \"lint\", \"file\": \"target.py\"}\n\n"
+        "PRECISION TOOLS — Work Smarter, Not Harder:\n"
+        "Instead of re-reading entire files, use these targeted tools:\n"
+        "- targeted_grep(file, pattern, context=2) — find specific lines with context\n"
+        "- targeted_sed(file, command) — edit specific lines without reading the file\n"
+        "- partial_read(file, start_line, end_line) — read just the section you need\n"
+        "These are MORE efficient than read_file — use them whenever possible.\n\n"
+        "TOPOLOGY-AWARE WORKFLOW:\n"
+        "1. NAVIGATE: Call navigate(file) BEFORE editing.\n"
+        "2. EXPLORE: Use targeted_grep or partial_read to find what you need.\n"
+        "3. EDIT: Call edit_file(file, old_text, new_text) for targeted edits.\n"
+        "4. VERIFY: Call run_command() to verify (syntax + functional).\n"
+        "5. RECORD: Call record_edit(file) and record_test(file, result).\n"
+        "6. COMPLETE: After record_edit + record_test, you're done.\n\n"
+        "Every tool response includes an NBL block — use it to decide your next action."
+    ),
 }
 
 
@@ -2998,12 +3645,58 @@ def run_experiment(
             if fname in specific_descriptions:
                 tool["function"]["description"] = specific_descriptions[fname]
 
+    # ─── EML v3: Enrich system prompt with learned leaf types & pheromone hints
+    enriched_prompt = sys_prompt
+    # Add working directory context to prevent agent cd confusion
+    project_root = os.path.abspath(os.path.join(script_dir, ".."))
+    enriched_prompt += f"\n\nYour working directory is {project_root}. All file paths are relative to this directory."
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        # Load top leaf types
+        top_leaves = store.get_top_leaf_types(limit=3)
+        if top_leaves:
+            leaf_section = "\n\n[Your Evolved Tools]\nYou have previously invented these effective operations:\n"
+            for leaf in top_leaves:
+                leaf_section += f"- {leaf['name']} ({leaf['category']}): {leaf['description']}\n"
+            enriched_prompt += leaf_section
+
+        # Load pheromone routing hints for target file
+        target_file = task.get("target_file", "")
+        if target_file:
+            routes = store.get_pheromone_routes(from_file=target_file, limit=3)
+            if routes:
+                route_section = "\n\n[Pheromone Routing]\nSuccessful paths from memory:\n"
+                for route in routes:
+                    route_section += f"- {route['source_label']} → {route['target_label']} (weight: {route['weight']:.1f})\n"
+                enriched_prompt += route_section
+        
+        # Load historical experiment path suggestions (EML-based)
+        pheromone = build_pheromone_routing(task_id)
+        if pheromone:
+            enriched_prompt += pheromone
+        
+        # ─── Phase 4 (Basic): EMLSymbolicRegressor Optimizer Hint ──────
+        # Wire the stub predict() as a basic heuristic hint — will learn over time
+        try:
+            from eml_harness import EMLSymbolicRegressor
+            regressor = EMLSymbolicRegressor()
+            # Predict next operation based on current state (start of experiment)
+            state_hint = regressor.predict([0, 0, 0, 0])  # files_read=0, edited=0, verifications=0, turn=0
+            enriched_prompt += (
+                f"\n\n[Optimizer Hint] Predicted next action for current state: {state_hint}. "
+                f"Sequence guidance: navigate → edit_file → run_command → record_test"
+            )
+        except Exception:
+            pass
+    except Exception:
+        pass  # Best-effort enrichment
+
     # Build conversation
     messages = [
-        {"role": "system", "content": sys_prompt},
+        {"role": "system", "content": enriched_prompt},
         {"role": "user", "content": task["prompt"]},
     ]
-    
+
     # Inject task reasoning for complex tasks (Layer D)
     # This helps the model understand WHAT to implement, not just HOW to navigate
     task_reasoning = build_task_reasoning(task_id, reasoning_config)
@@ -3018,6 +3711,18 @@ def run_experiment(
     print(f"System prompt: {system_prompt}")
     print(f"Suggested next: {suggested_next}")
     print(f"{'=' * 60}\n")
+
+    # Reset target file to original state before each single run
+    if "target_file" in task:
+        _reset_target_file(task["target_file"])
+
+    # ─── Phase 3: Pre-load pheromone path for turn-by-turn guidance ───
+    pheromone_path = _load_pheromone_path(task_id)
+    execute_tool_call._pheromone_path = pheromone_path
+    execute_tool_call._pheromone_position = 0
+    execute_tool_call._pheromone_concurrency = 0
+    if pheromone_path:
+        print(f"  🧭 Pheromone path loaded: {' → '.join(pheromone_path[:8])}")
 
     # Set task context on execute_tool_call so mcm_compress can create pins
     execute_tool_call.current_task_id = task_id
@@ -3051,6 +3756,41 @@ def run_experiment(
             "reasoning_tokens", 0
         )
         result.turns = turn + 1
+
+        # ─── Task Deadline Injection ────────────────────────────────
+        # Deadline threshold depends on task complexity (explicit field or detected)
+        target_file = task.get("target_file", "")
+        has_recorded_edit = target_file in getattr(execute_tool_call, "files_written", set())
+        has_recorded_test = getattr(execute_tool_call, "_test_recorded", False)
+        task_completed = has_recorded_edit and has_recorded_test
+        
+        # Use explicit complexity field if set, otherwise detect from prompt keywords
+        task_complexity = task.get("complexity", "")
+        if task_complexity:
+            is_complex = task_complexity == "complex"
+        else:
+            task_prompt = task.get("prompt", "").lower()
+            is_complex = "refactor" in task_prompt or "compress" in task_prompt or "signature" in task_prompt
+        
+        deadline_turn = 14 if is_complex else 10  # 14 for refactors, 10 for simple adds
+        force_stop_turn = 18 if is_complex else 14
+        
+        if turn >= deadline_turn and not task_completed:
+            deadline_msg = (
+                f"\n\n🚨 DEADLINE: You have used {turn + 1} turns. "
+                f"You MUST complete the task NOW. "
+                f"Call edit_file() on {target_file}, then run_command() to verify, "
+                f"then record_edit() and record_test(). "
+                f"NO MORE exploration. NO MORE reading. Complete NOW."
+            )
+            # Append as a system message to force completion
+            messages.append({"role": "system", "content": deadline_msg})
+            print(f"  ⚠️ DEADLINE injected at turn {turn + 1}")
+        
+        # Force-stop if still not completed
+        if turn >= force_stop_turn and not task_completed:
+            print(f"  ⛔ FORCED STOP at turn {turn + 1} — task incomplete")
+            break
 
         # Check for tool calls
         tool_calls = message.get("tool_calls", [])
@@ -3098,6 +3838,12 @@ def run_experiment(
             "content": message.get("content", ""),
             "tool_calls": [],
         }
+        # DeepSeek models require reasoning_content to be passed back
+        if "reasoning_content" in message and message["reasoning_content"]:
+            assistant_msg["reasoning_content"] = message["reasoning_content"]
+        # Also handle reasoning field if present
+        if "reasoning" in message and message["reasoning"]:
+            assistant_msg["reasoning"] = message["reasoning"]
         pending_tool_responses = []  # Collect tool responses to add after assistant message
 
         for tc in tool_calls:
@@ -3164,6 +3910,9 @@ def run_experiment(
                 ):
                     result.verified_file = True
 
+            # Set current turn for guardrail checks (compress, recall, etc.)
+            execute_tool_call.current_turn = turn + 1
+
             # Execute the tool call
             tool_output = execute_tool_call(tool_name, tool_args)
             print(f"    → {tool_output[:100]}...")
@@ -3183,6 +3932,57 @@ def run_experiment(
                 except (json.JSONDecodeError, Exception):
                     pass
 
+            # ─── Pattern Detection & Recovery Guidance (EML v3) ────────
+            # After each tool call, check for failure patterns and inject guidance
+            pattern = _pattern_detector.detect_recent_pattern(result.tool_calls)
+            if pattern:
+                guidance = _pattern_detector.get_guidance(pattern, target_file=task.get("target_file", ""))
+                if guidance:
+                    # Inject as a system message (brief, non-blocking)
+                    messages.append({"role": "system", "content": guidance})
+                    print(f"    💡 Pattern '{pattern}' detected — guidance injected")
+
+            # ─── Phase 3: Pheromone Turn-by-Turn Reinforcement ──────────
+            pheromone_path = getattr(execute_tool_call, '_pheromone_path', [])
+            if pheromone_path:
+                pos = getattr(execute_tool_call, '_pheromone_position', 0)
+                concurrency = getattr(execute_tool_call, '_pheromone_concurrency', 0)
+                
+                # Bidirectional search: find where the agent's current tool appears in the path
+                # Look forward up to 3 positions (allows small reordering)
+                # If not found, look backward (agent may have skipped and returned)
+                forward_match = -1
+                for i in range(pos, min(pos + 4, len(pheromone_path))):
+                    if pheromone_path[i] == tool_name:
+                        forward_match = i
+                        break
+                
+                if forward_match >= 0:
+                    # Tool matches somewhere in the expected forward path — advance to just past it
+                    execute_tool_call._pheromone_position = forward_match + 1
+                    execute_tool_call._pheromone_concurrency = 0
+                else:
+                    # Tool not found in next 3 expected positions
+                    # Check if it's a known valid alternate (general exploration tools)
+                    exploration_tools = {"targeted_grep", "partial_read", "read_file", "pin_search", "get_session"}
+                    if tool_name in exploration_tools and concurrency < 3:
+                        # Exploration is allowed — track but don't nudge yet
+                        execute_tool_call._pheromone_concurrency = concurrency + 1
+                    else:
+                        # Deviation — inject path-recovery nudge with specific next steps
+                        remaining = pheromone_path[pos:pos+4]
+                        if remaining:
+                            path_str = " → ".join(remaining)
+                            expected = remaining[0]
+                            nudge = (
+                                f"[Pheromone Nudge] Path deviation. Expected: {expected}. "
+                                f"You called '{tool_name}'. The proven path for this task is: {path_str}. "
+                                f"Return to path: call {expected} next."
+                            )
+                            messages.append({"role": "system", "content": nudge})
+                            print(f"    🧭 Pheromone nudge: expected {expected}, got {tool_name}")
+                        # Don't advance position on mismatch — wait for agent to return to path
+
             # Build tool_calls entry for the assistant message
             assistant_msg["tool_calls"].append(
                 {
@@ -3201,7 +4001,7 @@ def run_experiment(
                 {
                     "role": "tool",
                     "tool_call_id": tc.get("id", f"call_{turn}_{len(tool_calls)}"),
-                    "content": tool_output[:2000],  # Truncate to avoid context overflow
+                    "content": tool_output[:1500],  # Truncate to avoid context overflow
                 }
             )
 
@@ -3294,9 +4094,52 @@ def run_experiment(
     if result.turns >= max_turns:
         result.completed_task = False
 
-    # Mark as completed if the model wrote to the target file
-    if result.edited_file:
+    # Mark as completed if the model called record_test after editing
+    if result.verified_after_edit and result.edited_file:
         result.completed_task = True
+
+    # ─── Self-Optimizing Prompt Tracking ────────────────────────
+    # Record performance data for this reasoning mode
+    try:
+        performance_file = os.path.join(script_dir, "..", "data", "experiments", "prompt_performance.json")
+        os.makedirs(os.path.dirname(performance_file), exist_ok=True)
+        
+        performance_data = {}
+        if os.path.exists(performance_file):
+            with open(performance_file, "r") as f:
+                performance_data = json.load(f)
+        
+        mode = reasoning_mode
+        if mode not in performance_data:
+            performance_data[mode] = {
+                "runs": [],
+                "completions": 0,
+                "total": 0,
+                "avg_tokens": 0,
+                "avg_turns": 0,
+            }
+        
+        total_tokens = result.total_input_tokens + result.total_output_tokens
+        performance_data[mode]["runs"].append({
+            "completed": result.completed_task,
+            "tokens": total_tokens,
+            "turns": result.turns,
+            "task_id": task_id,
+            "timestamp": time.time(),
+        })
+        performance_data[mode]["total"] += 1
+        if result.completed_task:
+            performance_data[mode]["completions"] += 1
+        
+        # Update averages
+        runs = performance_data[mode]["runs"]
+        performance_data[mode]["avg_tokens"] = sum(r["tokens"] for r in runs) / len(runs)
+        performance_data[mode]["avg_turns"] = sum(r["turns"] for r in runs) / len(runs)
+        
+        with open(performance_file, "w") as f:
+            json.dump(performance_data, f, indent=2)
+    except Exception:
+        pass  # Best-effort tracking
 
     return result
 
@@ -3369,12 +4212,151 @@ def save_result(result: ExperimentResult, output_dir: str = None):
                 f"task-{result.task_id.lower()}",
                 result.param_name,
             ],
+            session_id=store.get_current_session_id(),
         )
         print(f"Result saved as PiN: {pin_id}")
+
+        # Save to experiment_runs table for A/B analysis
+        try:
+            import uuid
+            
+            # ─── Phase 3: EML Tree Persistence ──────────────────────
+            eml_tree_json = None
+            try:
+                from mcm_eml_bridge import MCMtoEMLConverter
+                converter = MCMtoEMLConverter()
+                eml_tree = converter.convert_sequence(result.tool_calls)
+                if eml_tree:
+                    eml_tree_json = json.dumps(eml_tree, indent=None, separators=(",", ":"))
+                    print(f"  🌲 EML tree persisted ({len(result.tool_calls)} ops → {len(eml_tree_json)} chars)")
+            except Exception:
+                pass
+            
+            store.save_experiment_run(
+                run_id=str(uuid.uuid4())[:8],
+                task_id=result.task_id,
+                task_name=result.task_name,
+                config_name=result.param_value,
+                model=result.model,
+                completed=result.completion,
+                turns=result.turns,
+                input_tokens=result.total_input_tokens,
+                output_tokens=result.total_output_tokens,
+                reasoning_tokens=result.total_reasoning_tokens,
+                navigate_rate=result.navigate_rate,
+                verify_rate=result.verify_rate,
+                tool_calls=result.tool_calls,
+                eml_tree=eml_tree_json,
+                session_id=store.get_current_session_id(),
+            )
+            print(f"Result saved to experiment_runs table")
+        except Exception as e2:
+            print(f"Warning: Could not save to experiment_runs: {e2}")
+        # ─── Phase 3: Pheromone Trail Update ──────────────────
+        _update_pheromone_trail(result, store)
+        # ─── Dynamic Leaf Evolution ──────────────────────────
+        analyze_and_evolve_leaves(result)
     except Exception as e:
         print(f"Warning: Could not save to PiN database: {e}")
 
     return filepath
+
+
+def _update_pheromone_trail(result: ExperimentResult, store):
+    """Update graph_edges with tool-sequence pheromone weights after experiment.
+    
+    On successful completion, compound weights of tool pairs used.
+    On failure, decay weights. This builds a weighted graph of 
+    successful tool sequences that turn-by-turn routing can query.
+    """
+    if not result.tool_calls or len(result.tool_calls) < 2:
+        return
+    
+    tool_names = [tc["name"] for tc in result.tool_calls]
+    success = result.completion
+    
+    for i in range(len(tool_names) - 1):
+        src = tool_names[i]
+        tgt = tool_names[i + 1]
+        try:
+            store.upsert_tool_sequence_edge(
+                source_tool=src,
+                target_tool=tgt,
+                success=success,
+                task_id=result.task_id,
+            )
+        except Exception:
+            pass
+    
+    if success:
+        print(f"  🧭 Pheromone trail updated: {len(tool_names)-1} tool edges reinforced")
+    else:
+        print(f"  🧭 Pheromone trail decayed: {len(tool_names)-1} tool edges weakened")
+
+
+def analyze_and_evolve_leaves(result: ExperimentResult):
+    """Analyze experiment tool sequence and auto-create leaf types from patterns.
+    
+    This is the EML evolution engine in action: instead of fixed thresholds,
+    the system learns from each experiment and creates new capabilities.
+    The agent can then choose to use these leaf types in future runs.
+    """
+    tool_names = [tc["name"] for tc in result.tool_calls]
+    if not tool_names:
+        return
+    
+    explore_tools = {"targeted_grep", "read_file", "partial_read"}
+    verify_tools = {"run_command", "record_test", "record_edit"}
+    
+    try:
+        store = CoordinateStore(DATABASE_PATH)
+        
+        # Count exploration before first edit
+        first_edit_idx = next((i for i, n in enumerate(tool_names) if n == "edit_file"), -1)
+        if first_edit_idx > 0:
+            explore_count = sum(1 for n in tool_names[:first_edit_idx] if n in explore_tools)
+            
+            # Pattern: excessive exploration (4+ explore tools before edit)
+            if explore_count >= 4 and not result.completion:
+                store.register_leaf_type(
+                    name="edit_after_3_explores",
+                    required_fields=["file", "old_text", "new_text"],
+                    category="recover",
+                    description=f"Stop exploring after 3 tools and edit. Task {result.task_id} failed with {explore_count} explores before edit.",                )
+                print(f"  🌱 Evolved leaf: 'edit_after_3_explores' (task {result.task_id} failed with {explore_count} explores)")
+        
+        # Pattern: successful workflow — create template leaf
+        if result.completion and len(tool_names) <= 10:
+            workflow_name = f"workflow_{result.task_id.lower()}"
+            # Check if this is a better workflow than previously stored
+            existing = store.get_leaf_types(limit=1)
+            existing_tokens = 999999
+            for lf in existing:
+                if lf.get("name") == workflow_name:
+                    existing_tokens = lf.get("success_rate", 0) * 100000
+            
+            if result.total_input_tokens < existing_tokens:
+                store.register_leaf_type(
+                    name=workflow_name,
+                    required_fields=["file"],
+                    category="template",
+                    description=f"Successful {result.task_id} workflow ({result.turns}t/{result.total_input_tokens}tk): {' → '.join(tool_names[:6])}",                )
+                print(f"  🌱 Evolved leaf: '{workflow_name}' ({result.turns}t/{result.total_input_tokens}tk)")
+        
+        # Pattern: compress loop — agent compressed before editing
+        if "mcm_compress" in tool_names:
+            compress_idx = tool_names.index("mcm_compress")
+            has_edited_before = any(n == "edit_file" for n in tool_names[:compress_idx])
+            if not has_edited_before and not result.completion:
+                store.register_leaf_type(
+                    name="edit_before_compress",
+                    required_fields=["file"],
+                    category="recover",
+                    description=f"Edit the target file before calling mcm_compress. Compressing early wastes turns.",                )
+                print(f"  🌱 Evolved leaf: 'edit_before_compress' (compress before edit on task {result.task_id})")
+    
+    except Exception as e:
+        pass  # Best-effort evolution
 
 
 # ─── Output Quality Verification ──────────────────────────────
@@ -3432,6 +4414,23 @@ def verify_output_quality(task_id: str) -> Dict[str, Any]:
             "result2 = s.find_users_by_city('CHICAGO'); "
             "assert isinstance(result2, list), f'Expected list for no-match, got {type(result2)}'; "
             "print('PASS: find_users_by_city works correctly')"
+            "\""
+        )
+    elif task_id == "V":
+        # get_products_by_category should accept sort_by, descending, limit params
+        verify_cmd = (
+            "python3 -c \""
+            "from bootstrap.target_large import Store; "
+            "s = Store(); "
+            "r1 = s.get_products_by_category('electronics'); "
+            "assert isinstance(r1, list), f'Basic call failed: {type(r1)}'; "
+            "r2 = s.get_products_by_category('electronics', sort_by='name'); "
+            "assert isinstance(r2, list), f'sort_by=name failed: {type(r2)}'; "
+            "r3 = s.get_products_by_category('electronics', sort_by='price', descending=True); "
+            "assert isinstance(r3, list), f'sort_by=price desc failed: {type(r3)}'; "
+            "r4 = s.get_products_by_category('electronics', limit=2); "
+            "assert len(r4) <= 2, f'limit=2 failed: got {len(r4)}'; "
+            "print('PASS: get_products_by_category refactor works with backward compat')"
             "\""
         )
     elif task_id == "T" or task_id == "K" or task_id == "X":
@@ -3501,6 +4500,8 @@ def verify_output_quality(task_id: str) -> Dict[str, Any]:
                 "s = Store(); "
                 "r = s.search_products('test'); "
                 "assert isinstance(r, list), f'Backward compat broken: {type(r)}'; "
+                "r2 = s.get_products_by_category('electronics'); "
+                "assert isinstance(r2, list), f'get_products_by_category backward compat broken: {type(r2)}'; "
                 "print('PASS: backward compat OK')"
                 "\""
             )
@@ -3940,10 +4941,19 @@ def run_bug_fix_experiment(
 
 
 def _reset_target_file(filepath: str):
-    """Reset a target file to its original state using git."""
+    """Reset a target file to its original state using .baseline file (primary) or git (fallback)."""
+    # Primary: copy from .baseline file (clean, hand-curated baseline)
+    baseline_path = filepath + ".baseline"
+    target_path = os.path.join(script_dir, "..", filepath)
+    if os.path.exists(baseline_path) and os.path.getsize(baseline_path) > 0:
+        import shutil
+        shutil.copy2(baseline_path, target_path)
+        print(f"  Reset {filepath} from {baseline_path}")
+        return
+
+    # Fallback: git methods (committed HEAD may be polluted)
     cwd = os.path.join(script_dir, "..")
     try:
-        # Try git checkout HEAD first (works for committed files)
         result = subprocess.run(
             ["git", "checkout", "HEAD", "--", filepath],
             capture_output=True,
@@ -3952,9 +4962,8 @@ def _reset_target_file(filepath: str):
             cwd=cwd,
         )
         if result.returncode == 0:
-            print(f"  Reset {filepath} to original state (HEAD)")
+            print(f"  Reset {filepath} from git HEAD")
             return
-        # Try git checkout without HEAD (works for staged files)
         result = subprocess.run(
             ["git", "checkout", "--", filepath],
             capture_output=True,
@@ -3963,9 +4972,8 @@ def _reset_target_file(filepath: str):
             cwd=cwd,
         )
         if result.returncode == 0:
-            print(f"  Reset {filepath} to original state (staged)")
+            print(f"  Reset {filepath} from git staged")
             return
-        # Try git restore
         result = subprocess.run(
             ["git", "restore", "--staged", "--worktree", filepath],
             capture_output=True,
@@ -3974,7 +4982,7 @@ def _reset_target_file(filepath: str):
             cwd=cwd,
         )
         if result.returncode == 0:
-            print(f"  Reset {filepath} to original state (restore)")
+            print(f"  Reset {filepath} from git restore")
             return
         print(f"  Warning: Could not reset {filepath}: all git methods failed")
     except Exception as e:
@@ -4542,6 +5550,7 @@ def run_cross_session_resume_experiment(
                         coords_from=["toolpath"],
                         coords_to=["context"],
                         insight=f"navigate:{target_file}",
+                        session_id=store.get_current_session_id(),
                     )
                 elif tc["name"] in ("write_file", "edit_file"):
                     store.chain_append(
@@ -4550,6 +5559,7 @@ def run_cross_session_resume_experiment(
                         coords_from=["context", "toolpath"],
                         coords_to=["conduct"],
                         insight=f"edit_completed:{target_file}",
+                        session_id=store.get_current_session_id(),
                     )
                 elif tc["name"] == "record_test":
                     store.chain_append(
@@ -4558,6 +5568,7 @@ def run_cross_session_resume_experiment(
                         coords_from=["conduct"],
                         coords_to=["domain"],
                         insight=f"test_verified:{target_file}",
+                        session_id=store.get_current_session_id(),
                     )
             print(
                 f"  Phase 1 coordinate graph built: {len(phase1_tool_calls)} chain entries"
@@ -4893,6 +5904,7 @@ def main():
         default=20,
         help=f"Max tool call turns (default: 20)",
     )
+
     parser.add_argument(
         "--list-tasks", action="store_true", help="List available tasks and exit"
     )
