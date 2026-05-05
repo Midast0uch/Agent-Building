@@ -13,12 +13,12 @@ The MCM Protocol operates at three distinct layers. They share the same conceptu
 | | **Layer 1: Development Bootstrap** | **SDK Layer: Distribution API** | **Layer 2: Application Mycelium** |
 |---|---|---|---|
 | **Context** | CLI / IDE coding sessions | Any Python project or terminal | Runtime IRISVOICE agent |
-| **Runs in** | OpenCode plugin (`bootstrap.ts`) | `pip install mcm-sdk` | Tauri desktop app backend |
-| **Database** | `data/databases/coordinates.db` (SQLite) | User's own SQLite file | `mycelium.db` (SQLCipher, encrypted) |
-| **Entry point** | `bootstrap/session_start.py` → `iris.py` | `from mcm import MCMClient` | `MyceliumInterface` class |
+| **Runs in** | OpenCode plugin (`bootstrap.ts`) | OpenCode plugin (`mcm-plugin.ts`) + `pip install mcm-sdk` | Tauri desktop app backend |
+| **Database** | `data/databases/coordinates.db` (SQLite) | User's own SQLite file (native Linux path recommended for WSL) | `mycelium.db` (SQLCipher, encrypted) |
+| **Entry point** | `bootstrap/session_start.py` → `iris.py` | `mcm-mcp` (MCP server) or `from mcm import MCMClient` | `MyceliumInterface` class |
 | **Health gate** | `kyudo.py` (standalone script) | `Kyudo.run_gate()` + `HealthProtocol.check()` | `QuorumSensor` + `CellWall` (in-process) |
-| **Distribution** | Source code in repo | Compiled Cython wheels on PyPI | Bundled with Tauri app |
-| **Orchestrator** | `bootstrap.ts` hooks → Python subprocesses | `MCMClient` protocol facade | `MCMOrchestrator` (JSON-driven workflows) |
+| **Distribution** | Source code in repo | `pip install -e .` from GitHub or PyPI wheels | Bundled with Tauri app |
+| **Orchestrator** | `bootstrap.ts` hooks → Python subprocesses | `mcm-plugin.ts` hooks → `mcm` CLI → `MCMClient` | `MCMOrchestrator` (JSON-driven workflows) |
 | **Memory** | `CoordinateStore` (flat SQLite tables) | `CoordinateStore` + 7 protocol modules | `CoordinateStore` + `LandmarkIndex` + `EpisodeIndexer` + `ResonanceScorer` |
 | **Swarm** | None (single-agent dev context) | None (single-agent, per-project) | `SwarmCoordinator` (compound multi-agent collaboration) |
 | **Topology** | 5 primitives (CORE/ACQUISITION/EXPLORATION/EVOLUTION/ORBIT) | Same 5 primitives + organic folder tree | Same 5 primitives + `TopologyLayer` (session position tracking) |
@@ -33,7 +33,7 @@ The MCM Protocol operates at three distinct layers. They share the same conceptu
 
 ## 0.5. The SDK Layer — Distribution & API
 
-The MCM SDK is Layer 1 packaged for distribution. Same protocols, same database schema, same intelligence — but modular, compiled, and installable via `pip`.
+The MCM SDK is Layer 1 packaged for distribution. Same protocols, same database schema, same intelligence — but modular, compiled, and installable via `pip` or the included `install.sh` one-liner.
 
 ### Architecture
 
@@ -68,10 +68,58 @@ mcm-sdk/
 │       ├── license.json       # Tier feature gates
 │       ├── search.json        # PiN search config
 │       └── pin_creation.json  # Auto-pin triggers
-├── mcm-plugin/                # DCP plugin for OpenCode
+├── mcm-plugin/                # MCM plugin for OpenCode (self-contained, no DCP)
 └── tests/
     └── test_sdk.py            # 87 tests
 ```
+
+### SDK Plugin Architecture (`mcm-plugin.ts`)
+
+The SDK provides its own OpenCode plugin (`mcm-plugin/mcm-plugin.ts`) — independent from Layer 1's `bootstrap.ts`. It is a **thin TypeScript adapter** that calls the `mcm` CLI for all operations. All real logic lives in the compiled SDK Python package.
+
+**6 Hooks:**
+
+| Hook | Trigger | Action |
+|---|---|---|
+| `event` | `session.created` / `session.deleted` | Start/end MCM session via `mcm session start` |
+| `experimental.chat.system.transform` | System prompt assembly | Inject **compact NBL** (raw numbers + decode prompt) |
+| `chat.message` | First user message | Inject **rich NBL** (landmarks, topology, KYUDO, reasoning) |
+| `tool.execute.after` | Every tool call | Auto-record events via `mcm event record --type <X> --file <Y>` |
+| `experimental.session.compacting` | Context compression | Save checkpoint via `mcm compress` |
+| `experimental.chat.messages.transform` | Before LLM call | **Context pruning** — token-aware message trimming with protection policy |
+
+**Key Design Decisions:**
+
+- **NBL Split**: System prompt gets compact NBL (`--format string`) for visibility. First message gets rich NBL (`--format rich`) for context.
+- **Context Pruning**: Built-in token-aware pruning at 75% threshold. Protection policy preserves read/navigate/mcm results, ages out search/action tool outputs. Kill switch via `~/.opencode/plugin/mcm.disabled` or `MCM_PRUNE_DISABLE=1`.
+- **DB Robustness**: Plugin passes `--db <path>` explicitly on every CLI call. Resolves via `MCM_DB_PATH` env var → `coordinates.db` symlink → default.
+- **Crash-Proof**: Every hook wrapped in try/catch. Kill switch at `~/.opencode/plugin/mcm.disabled`.
+- **Auto-Recording Visibility**: `logEvent()` writes successes and errors to `mcm-debug.log` in the workspace.
+
+### SDK MCP Server (`mcm-mcp`)
+
+The SDK exposes an MCP server via the `mcm-mcp` CLI command (stdio transport). It wraps `MCMClient` directly — no Node.js subprocesses, no `index.js`.
+
+**10 Tools:** `get_session`, `navigate`, `record_edit`, `record_create`, `record_test`, `pin_add`, `pin_search`, `pin_list`, `mcm_compress`, `mcm_recall`, `health_check`
+
+**1 Resource:** `mcm://state` (JSON dump of current state)
+
+**1 Prompt:** `mcm://workflow` (prescriptive 8-step workflow)
+
+**Recent Fixes (April 2026):**
+
+| Fix | Before | After |
+|---|---|---|
+| **MCP v1.27 compat** | `UserMessage` import failed | `"user"` string literal |
+| **Rich get_session** | Flat JSON dump | `generate_rich_text()` + `inject_nbl_reasoning()` |
+| **pin_search wildcard** | `*` escaped to `\*` → empty results | Detects `*`, `all`, `''` → returns all pins |
+| **pin_list tool** | Not exposed | Added to MCP server |
+| **Reasoning wired** | `ReasoningProtocol` implemented but never called | Injected into `get_session` and `navigate` responses |
+| **NBL CLI format** | Only `string` and `dict` | Added `rich` format calling `generate_rich_text()` |
+| **Plugin --db flag** | Relied on default `coordinates.db` | Explicit `--db` on every CLI call |
+| **Built-in context pruning** | Required external DCP plugin | Native `messages.transform` hook with token estimation + protection policy |
+| **One-liner install** | Manual `pip install -e .` + copy plugin | `install.sh` — auto-detects OS, handles PEP 668, copies plugin, generates MCP config, creates symlinks |
+| **Cross-platform DB paths** | Hardcoded `coordinates.db` | Auto-generates per-platform DB path (Linux native, macOS ~/Library, Windows %LOCALAPPDATA%) |
 
 ### Source Protection
 
@@ -93,7 +141,7 @@ The SDK is distributed as **Cython-compiled wheels** on PyPI. The `.py` source s
 
 | Terminal | Auto-Recording | How |
 |----------|---------------|-----|
-| **OpenCode** | ✅ Plugin hooks | Install `mcm-plugin` — events auto-record |
+| **OpenCode** | ✅ Plugin hooks | Run `install.sh` or `curl ... | bash` — SDK + plugin + MCP config in one step |
 | **Claude Code** | ❌ Manual | Import `MCMClient` or use CLI |
 | **Cursor** | ❌ Manual | Same as Claude Code |
 | **VS Code** | ⚠️ Extension | Build extension calling `mcm` CLI |
@@ -1293,9 +1341,25 @@ flowchart LR
 
 ---
 
-## 21. Layer 1 Plugin System — bootstrap.ts
+## 21. Plugin System — Two Plugins for Two Layers
 
-The OpenCode plugin (`~/.opencode/plugin/bootstrap.ts`) is the bridge between the coding agent and the MCM bootstrap layer. It runs 7 hooks that intercept agent lifecycle events. All behavior is config-driven via `behavior_primitives.json` — the plugin reads workflow steps, chain data format, topology settings, and event recording mappings from this single source of truth.
+There are **two distinct OpenCode plugins**. They are independent. You use one or the other depending on whether your project uses the Layer 1 bootstrap or the SDK.
+
+| | **bootstrap.ts** (Layer 1) | **mcm-plugin.ts** (SDK) |
+|---|---|---|
+| **File** | `~/.opencode/plugin/bootstrap.ts` | `~/.opencode/plugin/mcm-plugin.ts` |
+| **Purpose** | Development scaffold — this repo | Packaged SDK — any project |
+| **Calls** | `python3 bootstrap/session_start.py` | `mcm <cmd>` (CLI) |
+| **Config** | `behavior_primitives.json` | Hardcoded defaults + `mcm/actions/*.json` |
+| **Hooks** | 7 hooks (incl. permission.ask, messages.transform) | 5 hooks ( leaner, no permission hook) |
+| **NBL Injection** | Compact only (system prompt) | **Split**: compact in system prompt, rich in first message |
+| **DB Path** | Fixed: `data/databases/coordinates.db` | Resolved: env → symlink → default |
+| **Auto-Record** | Yes, via `session_start.py --event` | Yes, via `mcm event record --type` |
+| **MCP Server** | `~/.opencode/mcp-server/index.js` (Node.js) | `mcm-mcp` (Python, stdio) |
+
+### Layer 1 Plugin — bootstrap.ts
+
+The Layer 1 plugin is the bridge between the coding agent and the MCM bootstrap layer. It runs 7 hooks that intercept agent lifecycle events. All behavior is config-driven via `behavior_primitives.json`.
 
 ```mermaid
 flowchart TD
@@ -1384,9 +1448,26 @@ New: const chain = config.event_recording.auto_record[eventType]?.chain || 'cont
 
 ---
 
-## 22. Layer 1 MCP Server — 15 Tools + 2 Resources + 1 Prompt
+## 22. MCP Servers — Two Implementations
 
-The MCP server (`~/.opencode/mcp-server/index.js`) exposes the bootstrap layer as Model Context Protocol tools that the agent can call directly. It reads `behavior_primitives.json` for suggested next-step descriptions, making tool responses config-driven rather than hardcoded.
+There are **two MCP server implementations**. They expose the same conceptual tools but use different transports and architectures.
+
+| | **Layer 1 MCP** (bootstrap) | **SDK MCP** (mcm-mcp) |
+|---|---|---|
+| **File** | `~/.opencode/mcp-server/index.js` | `mcm/mcp.py` (in SDK package) |
+| **Language** | Node.js / ESM | Python 3.12+ |
+| **Transport** | stdio (MCP SDK v2) | stdio (MCP SDK v1.27+) |
+| **Tools** | 15 tools | 11 tools ( leaner) |
+| **Delegate to** | `python3 bootstrap/*.py` via `execFile` + `spawn` | `MCMClient` methods directly |
+| **JSON stdin** | `runScriptStdin()` with `spawn` + manual stdin write | N/A (direct Python calls) |
+| **Suggested next** | From `behavior_primitives.json` | Hardcoded in `mcp.py` |
+| **Reasoning** | Via `session_start.py --mode navigate` | Direct `ReasoningProtocol` injection |
+
+### Layer 1 MCP Server — 15 Tools + 2 Resources + 1 Prompt
+
+The bootstrap MCP server (`~/.opencode/mcp-server/index.js`) exposes the bootstrap layer as Model Context Protocol tools. It reads `behavior_primitives.json` for suggested next-step descriptions.
+
+**Critical Fix (April 2026):** `runScriptStdin()` was broken because `execAsync` does not support the `input` option. Fixed by using `child_process.spawn` with manual `child.stdin.write()` and `child.stdin.end()`. This affects `pin_add`, `record_create`, and any tool passing JSON via stdin.
 
 ```mermaid
 flowchart TD
@@ -2124,8 +2205,10 @@ The application layer's MCM behavior is driven by JSON configuration files, hot-
 | `.opencode/package.json` | Node.js dependencies for opencode plugins |
 | `bootstrap/mcm_protocol/behavior_primitives.json` | Single source of truth — prescriptive workflow, chain data, topology, suggested_next, event recording, model-adaptive configs, reasoning system |
 | `bootstrap/mcm_protocol/reasoning_modules/registry.json` | Reasoning module registry — 4 modes (off, smart, smart_events, quality), escalation/de-escalation rules |
-| `~/.opencode/plugin/bootstrap.ts` | Plugin — 7 hooks, config-driven chain transitions, auto-recording (927 lines) |
-| `~/.opencode/mcp-server/index.js` | MCP server — 14 tools + 2 resources + 1 prompt, config-driven suggested_next, reasoning injection, JSON stdin for pin_add (811 lines) |
+| `~/.opencode/plugin/bootstrap.ts` | Layer 1 plugin — 7 hooks, config-driven chain transitions, auto-recording (927 lines) |
+| `~/.opencode/plugin/mcm-plugin.ts` | SDK plugin — 5 hooks, `--db` robustness, NBL split compact/rich (332 lines) |
+| `~/.opencode/mcp-server/index.js` | Layer 1 MCP server — 14 tools + 2 resources + 1 prompt, config-driven suggested_next, reasoning injection, JSON stdin for pin_add (811 lines) |
+| `mcm-sdk/mcm/mcp.py` | SDK MCP server — 11 tools + 1 resource + 1 prompt, direct `MCMClient` calls, reasoning injection (352 lines) |
 
 ---
 
@@ -2158,6 +2241,49 @@ The application layer's MCM behavior is driven by JSON configuration files, hot-
 | **Config Format** | `.opencode/dcp.jsonc` (JSONC) | `mcm_protocol/core/*.json` (JSON, hot-reloadable) |
 | **Workflow Definition** | Hardcoded in `bootstrap.ts` | JSON workflow files (5 workflows) |
 | **Action Modules** | N/A (all in `session_start.py`) | 8 action modules in `mcm_protocol/actions/` |
+
+---
+
+## 32. SDK vs Bootstrap — When to Use Which
+
+The SDK and the Layer 1 bootstrap are **independent**. They share the same DB schema and protocols, but they are installed and configured separately.
+
+| Decision | Use Bootstrap (Layer 1) | Use SDK |
+|---|---|---|
+| **You are developing MCM itself** | ✅ This repo | ❌ No — use bootstrap for core dev |
+| **You want `pip install` distribution** | ❌ No | ✅ `pip install mcm-sdk` |
+| **You need the reasoning module system** | ✅ Full 5-layer reasoning in `bootstrap/reasoning/` | ✅ `ReasoningProtocol` in `mcm/protocols/reasoning.py` |
+| **You want compiled/Cython wheels** | ❌ Source only | ✅ `.so` / `.pyd` binaries |
+| **You need OpenCode auto-recording** | ✅ `bootstrap.ts` plugin | ✅ `mcm-plugin.ts` plugin |
+| **You want MCP server in Python** | ❌ Node.js `index.js` | ✅ `mcm-mcp` Python CLI |
+| **You need license tier gating** | ❌ No license system | ✅ `license.py` with tier checks |
+| **You want organic folder trees** | ❌ Not implemented | ✅ `folders.py` auto-populates from `file_nodes` |
+| **You need cross-platform CLI** | ⚠️ Linux/macOS only (Python scripts) | ✅ `mcm` CLI works anywhere Python runs |
+| **You want JSON-driven workflows** | ❌ Hardcoded in `bootstrap.ts` | ✅ Action JSONs configure behavior |
+
+### Migration Path: Bootstrap → SDK
+
+If you started with Layer 1 and want to switch to the SDK:
+
+1. **Keep your DB**: `coordinates.db` is forward-compatible — just point the SDK at it
+2. **Install SDK**: `pip install mcm-sdk` (or `pip install -e .` from repo)
+3. **Update `.opencode/opencode.json`**:
+   - Change `plugin` from `bootstrap.ts` to `mcm-plugin.ts`
+   - Change `mcp` from `index.js` to `mcm-mcp` CLI
+   - Update `db` path (use native Linux path, not `/mnt/c/` on WSL)
+4. **Remove old bootstrap files**: `bootstrap.ts` can be deleted (DB stays)
+5. **Restart OpenCode**: New plugin loads, MCP server connects
+
+### Key Differences in Daily Use
+
+| Action | Bootstrap | SDK |
+|---|---|---|
+| **Start session** | Plugin calls `python3 bootstrap/session_start.py` | Plugin calls `mcm session start` |
+| **Get NBL** | `python3 bootstrap/session_start.py --nbl` | `mcm nbl generate --format rich` |
+| **Record edit** | `python3 bootstrap/session_start.py --event file_edit --file X` | `mcm event record --type file_edit --file X` |
+| **Add PiN** | `python3 bootstrap/pin.py --json-stdin` | `mcm pin add --title "X"` |
+| **Compress** | `mcm_compress()` → checkpoint only | `mcm_compress()` → checkpoint, then `compress()` to prune |
+| **MCP get_session** | Returns flat JSON | Returns rich text + reasoning |
 
 ---
 

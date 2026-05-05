@@ -32,98 +32,49 @@ All bootstrap scripts, plugins, and MCP servers originate here. Managed projects
 
 ---
 
-## Phase 2: MCM — Model Context Memory (CURRENT PRIORITY)
+## Phase 2: MCM — Model Context Memory ✅ COMPLETE
 
 **MCM** makes the memory system part of the agent's thinking, not a service it queries.
 The agent thinks WITH the DB because context appears when relevant, not because it chose to call a tool.
 
-### Phase 2a: Information Asymmetry (IMPLEMENTED)
-- [x] Modified chat.message hook to inject NBL only (30 numbers, opaque without get_session())
-- [x] Stripped AGENT.md to minimum (forces agent to learn workflow by using tools)
-- [x] Added suggested_next to all MCP tool responses (agent discovers workflow, not instructed)
-- [x] Renamed MCP server from "bootstrap" to "mcm" (v2.0.0)
+### Phase 2a-f: All Implemented
+- [x] Information asymmetry (NBL injection, suggested_next discovery)
+- [x] Self-compaction (mcm_compress + mcm_recall)
+- [x] Proactive injection (system prompt + chat message hooks)
+- [x] Local model setup (LM Studio, MiniMax M2.5)
+- [x] Autoresearch self-testing (experiments, compliance metrics)
+- [x] **SDK v0.1.0 shipped** — 6 commits on main, PyPI-ready
 
-### Phase 2b: Self-Compaction (IMPLEMENTED)
-- [x] Added mcm_compress() tool — agent compresses its own memory on demand
-- [x] Added mcm_recall() tool — targeted memory recall after compression
-- [x] Plugin system prompt updated to mention mcm_compress()
-- [x] Research doc created: research/2026-04-13-mcm-model-context-memory.md
-- [x] Autoresearch program created: program.md
-
-### Phase 2c: Proactive Injection (IMPLEMENTED)
-- [x] Removed verbose injection from chat.message (now NBL only)
-- [x] Simplified system.transform to 6-line minimal prompt
-- [x] Keeping unverified edit warnings in messages.transform
-
-### Phase 2d: Local Model Setup
-- [x] Added qwopus3.5-9b-v3 to LM Studio provider in opencode.json
-- [x] Verify local model can make MCP tool calls
-- [x] Run baseline compliance test (3 experiments with current settings)
-- [x] Measure: navigate_rate, verify_rate, compress_rate, token_efficiency
-- [x] Added MiniMax M2.5 as opencode-go provider for better tool execution
-- [x] Run compliance tests with MiniMax M2.5 (better task completion expected)
-
-### Phase 2e: Autoresearch Self-Testing
-- [x] Set up experiment framework (bootstrap/experiment.py created)
-- [x] Define standard tasks for compliance measurement (Tasks A-D)
-- [x] Run baseline experiments with local model (3 experiments)
-- [x] Run experiments with MiniMax M2.5 (3 experiments: Task A, B, C)
-- [x] Record results as PiNs
-- [x] Exp 7: Task-completion workflow in AGENT.md (completion improved)
-- [x] Exp 8: Compression nudge in messages.transform hook
-- [x] Exp 9: Context-specific suggested_next in MCP responses
-- [x] Exp 10: Gradient warning correction_rate test (correction_rate=1.0)
-- [ ] Continue iterating: test compress_rate with nudge in live session
+### SDK Fixes (April 2026)
+- [x] MCP v1.27 compat (`UserMessage` → `"user"`)
+- [x] Rich get_session with reasoning injection
+- [x] pin_search wildcard fix (`*` returns all pins)
+- [x] pin_list MCP tool added
+- [x] NBL split: compact in system prompt, rich in first message
+- [x] Plugin `--db` robustness (env var → symlink → default)
+- [x] mcm_compress instructs `compress()` then `mcm_recall()`
 
 ---
 
-## Phase 3: Immortus
+## Phase 3: Immortus (DEFERRED)
 
-**Immortus** is a spec the user already has. Implementation starts AFTER NBL is stable.
+**Immortus** spec exists but deferred until Layer 2 architecture is stable. Will be implemented on top of SDK + Mycelium.
 
 - [ ] Read and internalize the Immortus spec
 - [ ] Design Immortus architecture using coordinate graph
-- [ ] Implement Immortus based on the spec (details TBD)
-- [ ] Test Immortus with real session data
-- [ ] Verify Immortus works across multiple projects
+- [ ] Implement Immortus based on the spec
 
 ---
 
-## Phase 4: Protocol Standardization & API Service (NEW PRIORITY)
+## Phase 4: SDK Distribution (IN PROGRESS)
 
-**Goal:** Simplify everything into a clean protocol spec, then expose it as a reusable API/service anyone can integrate.
+**Goal:** Package MCM as `pip install mcm-sdk` with compiled wheels.
 
-### Phase 4a: SDK Extraction ✅ COMPLETE
-**SDK Location:** `/mnt/c/Users/midas/mcm-sdk/`
-
-- [x] Extract NBL encoding into `mcm/protocols/nbl.py` (separate module)
-- [x] Restructure as proper Python package (`mcm/` with 7 protocols)
-- [x] Create unified `mcm` CLI command (replaces 4 separate scripts)
-- [x] Remove duplicate suggested_next/event mappings (single source: 7 action JSONs)
-- [x] Reduce plugin hooks from 7 to 5 (merge permission + messages.transform)
-- [x] MCP server rewritten as thin Python adapter (`mcm/mcp.py` ~150 lines)
-- [x] All protocol logic in compiled-ready Python modules
-- [x] 78 tests, all passing
-- [x] License validation with tier gating (free/trial/early_supporter/pro/yearly)
-- [x] Early supporter: 3 months free (changed from 6)
-
-### Phase 4b: Protocol Spec ✅ COMPLETE
-- [x] NBL spec implemented (30-number vector encoding/decoding)
-- [x] Chain protocol spec implemented (coords_from → coords_to transitions)
-- [x] Topology protocol spec implemented (file classification system)
-- [x] PiN protocol spec implemented (knowledge node format)
-- [x] Protocol test suite (`tests/test_sdk.py` — 78 tests)
-- [x] `MCM_SIMPLIFICATION_PLAN.md` created with full roadmap
-- [x] `AUDIT.md` — 96.4% method coverage verification
-
-### Phase 4c: Cross-Platform Support ✅ COMPLETE
-- [x] MCP server (`mcm-mcp`) — works with Claude Desktop, Cursor, any MCP client
-- [x] OpenCode plugin (`mcm-plugin/`) — auto-recording via hooks
-- [x] Shell integration strategy documented (bash/zsh preexec hooks)
-- [x] Git hooks strategy documented (post-commit, post-checkout)
-- [x] Test runner plugins strategy (pytest, jest)
-- [x] `README.md` — user guide with terminal comparison table
-- [x] `DEVELOPER.md` — build, Cython, distribution guide
+### Phase 4a-c: ✅ COMPLETE
+- [x] SDK extracted into `mcm-sdk/` with 7 protocols
+- [x] Unified `mcm` CLI + `mcm-mcp` MCP server
+- [x] Cross-platform support (OpenCode, Claude Desktop, Cursor)
+- [x] `README.md` + `DEVELOPER.md` + `AUDIT.md`
 
 ### Phase 4d: Distribution (NEXT)
 - [ ] Cython compilation + platform wheel builds
@@ -132,26 +83,176 @@ The agent thinks WITH the DB because context appears when relevant, not because 
 - [ ] Landing page + Stripe payment processing
 - [ ] Demo video: "Your AI agent remembers everything"
 
-**Target metrics:**
-| Metric | Current | Target |
-|---|---|---|
-| Total LOC | ~7,500 (monolith) | ~4,000 (7 protocols) + ~500 (adapters) |
-| Files to understand | 18+ | 19 (7 protocols + 1 models + 7 actions + 4 core) |
-| Shell subprocess calls | 1-3 per tool | 0 (direct API) or 1 (thin CLI) |
-| Duplicate definitions | 3x suggested_next | 1x (action JSONs) |
-| Time to integrate | Copy files, configure | `pip install mcm-sdk` + 1 config line |
+---
+
+## Phase 5: Layer 2 Integration (CURRENT PRIORITY)
+
+**Goal:** Integrate SDK into the Tauri/IRIS desktop app (Layer 2 / Application Mycelium).
+
+- [ ] Install SDK in Layer 2 Python backend
+- [ ] Replace `coordinates.db` reads with `MCMClient` API calls
+- [ ] Migrate `MyceliumInterface` to use SDK protocols
+- [ ] Test NBL generation from SDK in Layer 2 context
+- [ ] Verify pheromone trail recording works end-to-end
 
 ---
 
-## Phase 5: Production Sync
+## Phase 6: Chrome DevTools MCP Server (NEXT)
 
-Once NBL, Immortus, and the MCM API are proven in this master folder:
+**Goal:** Global MCP server for Chrome DevTools — debug any web app from any agent.
 
-- [ ] Sync proven NBL changes to managed project folders
-- [ ] Sync proven Immortus changes to managed project folders
-- [ ] Propagate to final-tower and Ember
-- [ ] Verify all projects work with upgraded bootstrap
-- [ ] Migrate managed projects to use MCM API service
+- [ ] Research Chrome DevTools Protocol (CDP) MCP implementations
+- [ ] Install/configure CDP MCP server globally
+- [ ] Test with final-tower (Three.js game)
+- [ ] Verify DOM inspection, console logs, network capture
+
+---
+
+## Phase 7: API Service + Stripe Agent (NEXT)
+
+**Goal:** Backend API server with Stripe integration for user accounts, billing, and SDK access.
+
+- [ ] Design API schema (users, projects, sessions, billing)
+- [ ] Set up FastAPI/Flask server with SDK integration
+- [ ] Stripe agent: handle subscriptions, invoices, webhooks
+- [ ] Each user gets isolated DB (SDK `MCMClient` per user)
+- [ ] Auth: JWT or API keys tied to Stripe customer ID
+- [ ] Deploy: Docker container with SDK + API
+
+---
+
+## Phase 8: Production Sync
+
+- [ ] Sync proven SDK changes to managed projects (final-tower, Ember)
+- [ ] Migrate managed projects from bootstrap.ts → mcm-plugin.ts
+- [ ] Verify all projects work with SDK MCP server
+- [ ] Archive Layer 1 bootstrap (keep for historical reference)
+
+---
+
+## Product Definition
+
+**MCM SDK** — a Python package that gives any AI agent persistent memory across sessions.
+
+Core value proposition: *Your agent remembers. Every session. Every file. Every decision.*
+
+| Module | What It Does | Why It Matters |
+|---|---|---|
+| `nbl` | Encode agent state into 30-number vector | Agent knows where it is without re-reading files |
+| `events` | Record edits/tests with confidence scoring + pheromone trails | Agent improves over time instead of repeating mistakes |
+| `topology` | Classify files as CORE/ACQUISITION/EXPLORATION/EVOLUTION/ORBIT | Agent knows which files are safe to change |
+| `knowledge` | PiNs (decisions) + Landmarks (verified patterns) + Bridges (cross-project) | Preserves institutional knowledge |
+| `lifecycle` | Sessions, chain, checkpoints, work queue | Picks up exactly where it left off |
+| `health` | Quorum sensing — detect noise, decay, instability | Self-heals memory graph before degradation |
+| `reasoning` | 5-layer prescriptive guidance (off/smart/smart_events/quality) | Smarter instructions based on DB state, not just prompts |
+
+---
+
+## Monetization Model
+
+**The Lock-In:** Users own their SQLite DB. But the DB is raw data without the SDK's intelligence — topology, pheromone scoring, NBL generation, reasoning. **Your data, our intelligence.**
+
+| Tier | Price | What You Get | Limitations |
+|---|---|---|---|
+| **Early Supporter** | Free (3 months) | Full Pro access | Limited quantity — builds social credit |
+| **Trial** | Free (3 days) | Full Pro access | Auto-expires |
+| **Monthly** | $29/mo | All protocols, all reasoning modes, unlimited | Standard update cadence |
+| **Yearly** | $290/yr (2 months free) | Everything + priority updates + Layer 2 sneak peeks | First access to new features |
+
+**Revenue Flow:** Early Supporters (testimonials) → Trial Users → Monthly/Yearly → Funds Layer 2
+
+---
+
+## Source Code Protection
+
+Protect at 4 layers:
+
+1. **Cython Compilation**: `mcm/protocols/` + `store.py` + `license.py` → `.so`/`.pyd` binaries
+2. **License Key Enforcement**: Tier gating in compiled code — can't patch around it
+3. **Action JSONs**: Behavior configurable without recompilation (JSON is inert without compiled code)
+4. **Legal**: Proprietary license, EULA prohibits reverse engineering
+
+**What gets compiled:** All protocol logic, store logic, reasoning engine, scoring, topology, pheromone, license validation.
+**What stays plain:** Models (Pydantic — no logic), actions (JSON — inert), CLI (thin wrapper), client (thin facade).
+
+---
+
+## Package Architecture
+
+**Target: 19 files total** (down from 25+)
+
+```
+mcm/
+├── __init__.py          # from mcm import MCMClient
+├── client.py            # MCMClient — unified entry point (plain)
+├── store.py             # CoordinateStore — DB connection (COMPILED)
+├── models.py            # ALL Pydantic models (plain)
+├── license.py           # License validation (COMPILED)
+├── protocols/           # 7 modules — each owns its tables (ALL COMPILED)
+│   ├── nbl.py
+│   ├── events.py
+│   ├── topology.py
+│   ├── knowledge.py
+│   ├── lifecycle.py
+│   ├── health.py
+│   └── reasoning.py
+├── actions/             # JSON-driven behavior (plain — inert without compiled code)
+│   ├── core.json
+│   ├── workflow.json
+│   ├── topology.json
+│   ├── events.json
+│   ├── reasoning.json
+│   ├── suggested.json
+│   └── license.json
+└── cli.py               # Thin CLI: mcm session start, mcm pin add, etc.
+```
+
+**MCMClient — The Only Import:**
+```python
+from mcm import MCMClient
+mcm = MCMClient(db_path="coordinates.db", license_key="mcm_pro_xxx")
+state = mcm.nbl.generate()
+mcm.events.record("file_edit", file="app.py")
+topo = mcm.topology.classify("app.py")
+mcm.knowledge.add_pin("Decision: Use FastAPI", "decision")
+```
+
+---
+
+## What Stays, What Goes
+
+### Stays (Core Product)
+- NBL 30-number vector, chain protocol, file topology (5 primitives)
+- PiN system (8 types), landmark lifecycle, gradient warnings + quorum
+- Pheromone routes + edge scoring, reasoning module system (5 layers, 4 modes)
+- Config-driven behavior (action JSONs), prescriptive chain data
+
+### Goes (Replaced by Package)
+- Monolithic `coordinates.py` (3,232 lines) → 7 modular protocol files
+- 4 separate CLI scripts → unified `mcm` CLI
+- Hardcoded defaults in TS/JS → action JSONs
+- Shell subprocess calls → direct Python API
+- Duplicate mappings → single source (action JSONs)
+- 7 plugin hooks → 5, `session_start.py` → `mcm` CLI
+- Readable Python source → Cython-compiled `.so`/`.pyd`
+- 1 big `behavior_primitives.json` → 7 focused action JSONs
+
+---
+
+## Success Metrics
+
+| Metric | Current | Target (Phase 4d) |
+|---|---|---|
+| Total Python lines | ~7,500 | ~4,000 (core) + ~500 (adapters) |
+| Protocol files | 1 monolith (3,232 lines) | 7 focused modules |
+| Shell subprocess calls per tool | 1-3 | 0 (direct API) or 1 (CLI) |
+| Duplicate definitions | 3× suggested_next, 2× events | 1× (action JSONs) |
+| Plugin hooks | 7 | 5 |
+| MCP server lines | 811 (Node.js) | ~150 (Python thin adapter) |
+| Public API surface | 0 (shell calls only) | 7 protocols via MCMClient |
+| Source protection | None | Cython + license + action JSONs |
+| Install method | Copy files manually | `pip install mcm-sdk` |
+| Revenue | $0 | Early supporters → Trial → Monthly/Yearly |
 
 ---
 
