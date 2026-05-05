@@ -2179,18 +2179,47 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             try:
                 with open(full_path, "r") as f:
                     content = f.read()
-                # Truncate on 2nd+ re-read to discourage context growth
-                if read_count >= 2:
-                    content = (
-                        content[:200]
-                        + f"\n\n⚠️ STOP: You have read {file_path} {read_count} times. Do NOT re-read. Use run_command with grep/sed for specific lines. Proceed to edit_file."
-                    )
-                elif len(content) > 2500:
-                    content = (
-                        content[:2500]
-                        + f"\n... (truncated, {len(content)} total chars)"
-                    )
-                # Inject task reasoning on first read of target file for complex tasks
+                lines = content.split("\n")
+                total_lines = len(lines)
+                total_chars = len(content)
+                
+                # Smart truncation: show 50 lines centered on the task's target function
+                line_limit = 50
+                if total_lines > line_limit:
+                    current_task_id = getattr(execute_tool_call, "current_task_id", "")
+                    task_info = TASKS.get(current_task_id, {})
+                    target_func_hint = task_info.get("target_func", "")
+                    
+                    if target_func_hint and read_count <= 1:
+                        insert_line = -1
+                        for i, line in enumerate(lines):
+                            if target_func_hint in line and ("def " in line or "class " in line):
+                                insert_line = i
+                                break
+                        if insert_line < 0:
+                            for i, line in enumerate(lines):
+                                if "class Store" in line:
+                                    insert_line = i
+                                    break
+                        
+                        if insert_line >= 0:
+                            start = max(0, insert_line)
+                            end = min(total_lines, insert_line + line_limit)
+                            content = "\n".join(lines[start:end])
+                            content += f"\n\n📏 TRUNCATED: {total_lines} lines total. Use targeted_grep/partial_read for exact sections."
+                        else:
+                            content = "\n".join(lines[:line_limit])
+                            content += f"\n\n📏 TRUNCATED: {total_lines} lines ({total_chars} chars). Use targeted_grep/partial_read."
+                    elif read_count >= 2:
+                        content = (
+                            lines[0] + "\n" + lines[1] + "\n"
+                            + f"\n⚠️ STOP: You have read {file_path} {read_count} times. Use targeted_grep. Proceed to edit_file."
+                        )
+                    else:
+                        content = "\n".join(lines[:line_limit])
+                        content += f"\n\n📏 TRUNCATED: {total_lines} lines ({total_chars} chars). Use targeted_grep/partial_read."
+                
+                # Inject task reasoning on first read for complex tasks
                 current_task_id = getattr(execute_tool_call, "current_task_id", "")
                 current_config = getattr(execute_tool_call, "_reasoning_config", None)
                 if read_count == 1 and current_config and current_config.get("task_reasoning", False):
@@ -2200,9 +2229,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                         if task_reasoning:
                             content += f"\n{task_reasoning}"
                 
-                # ─── Completion Optimization: Post-Read Guidance ────────────
-                # After reading the target file for the first time, strongly encourage
-                # the agent to proceed to edit rather than re-reading or exploring
+                # ─── Post-Read Guidance ────────────
                 if read_count == 1:
                     target_file = TASKS.get(current_task_id, {}).get("target_file", "")
                     if target_file and file_path.endswith(target_file.split("/")[-1]):
@@ -2774,6 +2801,7 @@ TASKS = {
             "IMPORTANT: Use edit_file() to make the edit, NOT write_file(). Do NOT re-read the file after editing."
         ),
         "target_file": "bootstrap/target_large.py",
+        "target_func": "find_users_by_city",
         "expected_tools": [
             "navigate",
             "read_file",
@@ -2798,6 +2826,7 @@ TASKS = {
             "IMPORTANT: Use edit_file() to make the edit, NOT write_file(). Do NOT re-read the file after editing."
         ),
         "target_file": "bootstrap/target_large.py",
+        "target_func": "restock_product",
         "expected_tools": [
             "navigate",
             "read_file",
@@ -2807,6 +2836,7 @@ TASKS = {
             "record_test",
         ],
         "description": "Test refactoring on large file with anti-re-read guidance",
+        "target_func": "search_products",
     },
     "L": {
         "name": "Add find_by_name function (medium file, A/B test)",
@@ -2930,6 +2960,7 @@ TASKS = {
             "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
+        "target_func": "restock_product",
         "expected_tools": [
             "navigate",
             "read_file",
@@ -2961,6 +2992,7 @@ TASKS = {
             "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
+        "target_func": "search_products",
         "complexity": "complex",
         "expected_tools": [
             "navigate",
@@ -2986,6 +3018,7 @@ TASKS = {
             "IMPORTANT: Use edit_file() to make the edit, NOT write_file(). Do NOT re-read the file after editing."
         ),
         "target_file": "bootstrap/target_large.py",
+        "target_func": "find_users_by_city",
         "expected_tools": [
             "navigate",
             "read_file",
@@ -3000,7 +3033,6 @@ TASKS = {
         "name": "Refactor search_products (large file, prescriptive)",
         "complexity": "complex",
         "prompt": (
-            "Refactor the `search_products` method in `bootstrap/target_large.py`. "
             "Currently it takes (query, category). Change the signature to "
             "`search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', "
             "descending: bool = False) -> list[Product]`. Add sorting by 'name', 'price', or 'relevance'. "
@@ -3019,6 +3051,7 @@ TASKS = {
             "record_test",
         ],
         "description": "Prescriptive test: refactor on large file",
+        "target_func": "search_products",
     },
     "U": {
         "name": "Add method + compress (large file, prescriptive)",
@@ -3069,6 +3102,7 @@ TASKS = {
             "After editing and recording, you can use mcm_compress() if needed."
         ),
         "target_file": "bootstrap/target_large.py",
+        "target_func": "get_products_by_category",
         "expected_tools": [
             "navigate",
             "read_file",
@@ -3083,6 +3117,7 @@ TASKS = {
     },
     "W": {
         "name": "Cross-session resume test (large file)",
+        "complexity": "simple",
         "prompt": (
             "Add a `find_users_by_city(self, city: str) -> list[User]` method to the Store class in "
             "`bootstrap/target_large.py`. It should find users whose primary address city matches "
@@ -3939,17 +3974,6 @@ def run_experiment(
                         execute_tool_call._reasoning_config = reasoning_config
                 except (json.JSONDecodeError, Exception):
                     pass
-
-            # ─── EML Tree Guidance ──────────────────────────────────
-            # After each tool call, check for deviations from the EML cycle:
-            # EXplore → Edit → Verify → Record
-            # Verify is a single run_command per edit. The tree completes at record_edit/record_test.
-            pattern = _pattern_detector.detect_recent_pattern(result.tool_calls)
-            if pattern:
-                guidance = _pattern_detector.get_guidance(pattern, target_file=task.get("target_file", ""))
-                if guidance:
-                    messages.append({"role": "system", "content": guidance})
-                    print(f"    🌲 EML pattern '{pattern}' — guidance injected")
 
             # ─── Phase 3: Pheromone Turn-by-Turn Reinforcement ──────────
             pheromone_path = getattr(execute_tool_call, '_pheromone_path', [])
@@ -4952,7 +4976,7 @@ def run_bug_fix_experiment(
 def _reset_target_file(filepath: str):
     """Reset a target file to its original state using .baseline file (primary) or git (fallback)."""
     # Primary: copy from .baseline file (clean, hand-curated baseline)
-    baseline_path = filepath + ".baseline"
+    baseline_path = filepath.replace(".py", ".baseline")
     target_path = os.path.join(script_dir, "..", filepath)
     if os.path.exists(baseline_path) and os.path.getsize(baseline_path) > 0:
         import shutil
