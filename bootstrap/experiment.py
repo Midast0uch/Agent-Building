@@ -618,8 +618,8 @@ def build_pheromone_routing(task_id: str) -> str:
             except Exception:
                 pass
         
-        # Build human-readable path summary
-        path_tools = [tc.get("name", "?") for tc in tool_calls]
+        # Build human-readable path summary (filter read_file — navigate provides DB context)
+        path_tools = [tc.get("name", "?") for tc in tool_calls if tc.get("name") != "read_file"]
         path_summary = " → ".join(path_tools)
         
         tokens = best_run.get("input_tokens", 0)
@@ -638,6 +638,7 @@ def _load_pheromone_path(task_id: str) -> List[str]:
     """Query best successful run for task_id, return tool name sequence for turn-by-turn guidance.
     
     Returns [] if no historical data exists — pheromone gracefully degrades to silent.
+    Filters out read_file from the path since navigate() provides file context via DB.
     """
     try:
         store = CoordinateStore(DATABASE_PATH)
@@ -646,7 +647,9 @@ def _load_pheromone_path(task_id: str) -> List[str]:
             return []
         best = min(runs, key=lambda r: r.get("input_tokens", 999999))
         tool_calls = json.loads(best.get("tool_calls", "[]"))
-        return [tc.get("name", "") for tc in tool_calls]
+        path = [tc.get("name", "") for tc in tool_calls]
+        # Filter read_file — navigate() provides file context from DB
+        return [t for t in path if t != "read_file"]
     except Exception:
         return []
 
@@ -1803,7 +1806,34 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             # Layer E: Inject coordinate event reasoning if enabled
             event_reasoning = build_event_reasoning(file_path, reasoning_config)
             
-            return f"File: {file_path}\n\nPiN Context:\n{pin_result.stdout.strip()}\n{route_info}{navigate_reasoning}{event_reasoning}\n\nEvent recorded: navigate"
+            # Build function topology summary for the target file
+            func_topology = ""
+            try:
+                full_path = os.path.join(script_dir, "..", file_path)
+                if os.path.exists(full_path):
+                    with open(full_path, "r", encoding="utf-8") as f:
+                        lines = f.readlines()
+                    funcs = []
+                    classes = []
+                    for i, line in enumerate(lines):
+                        stripped = line.strip()
+                        if stripped.startswith("def ") and not stripped.startswith("def __"):
+                            name = stripped[4:].split("(")[0].strip()
+                            funcs.append(f"  L{i+1}: def {name}(...)")
+                        elif stripped.startswith("class "):
+                            name = stripped[6:].split("(")[0].split(":")[0].strip()
+                            classes.append(f"  L{i+1}: class {name}")
+                    if funcs or classes:
+                        func_topology = "\n\nFILE TOPOLOGY (use line numbers with partial_read):\n"
+                        if classes:
+                            func_topology += "\n".join(classes) + "\n"
+                        if funcs:
+                            func_topology += "\n".join(funcs[-20:])  # last 20 methods
+                        func_topology += "\n"
+            except Exception:
+                pass
+            
+            return f"File: {file_path}\n\nPiN Context:\n{pin_result.stdout.strip()}\n{route_info}{func_topology}{navigate_reasoning}{event_reasoning}\n\nEvent recorded: navigate"
 
         elif tool_name == "record_edit":
             file_path = tool_args.get("file", "")
@@ -3428,37 +3458,20 @@ SYSTEM_PROMPTS = {
         "Key rules: navigate() before editing, verify after editing, record_edit() and record_test() to track work."
     ),
     "eml": (
-        "You are an MCM (Model Context Memory) agent with EML tree capabilities.\n\n"
-        "EML TREE FORMAT — Native Tool Calling:\n"
-        "You can express operations as EML trees using eml_tree_call. A tree is:\n"
-        "    {\"eml\": [left_context, right_operation]}\n\n"
-        "Where `left` is your current state and `right` is the operation to perform.\n"
-        "This is MORE expressive than individual tool calls — you can chain operations\n"
-        "and the system evaluates them left-to-right.\n\n"
-        "Example — adding a function as an EML tree:\n"
-        '    {"eml": [{"op": "navigate", "file": "target.py"}, {"op": "read", "file": "target.py"}]}\n'
-        '    {"eml": [navigate_result, {"op": "edit", "file": "target.py", "old": "...", "new": "..."}]}\n'
-        '    {"eml": [edit_result, {"op": "verify", "cmd": "python3 -c ..."}]}\n'
-        '    {"eml": [verify_result, {"op": "record_test", "file": "target.py", "result": "pass"}]}\n\n'
-        "DYNAMIC LEAF CREATION — Invent New Operations:\n"
-        "If you need an operation that doesn't exist, define it with define_leaf_type():\n"
-        '    define_leaf_type(name="lint", required_fields=["file"], category="reflect",\n'
-        '                     description="Run a linter on a file")\n'
-        "Then use it in your EML trees: {\"op\": \"lint\", \"file\": \"target.py\"}\n\n"
-        "PRECISION TOOLS — Work Smarter, Not Harder:\n"
-        "Instead of re-reading entire files, use these targeted tools:\n"
-        "- targeted_grep(file, pattern, context=2) — find specific lines with context\n"
-        "- targeted_sed(file, command) — edit specific lines without reading the file\n"
-        "- partial_read(file, start_line, end_line) — read just the section you need\n"
-        "These are MORE efficient than read_file — use them whenever possible.\n\n"
-        "TOPOLOGY-AWARE WORKFLOW:\n"
-        "1. NAVIGATE: Call navigate(file) BEFORE editing.\n"
-        "2. EXPLORE: Use targeted_grep or partial_read to find what you need.\n"
-        "3. EDIT: Call edit_file(file, old_text, new_text) for targeted edits.\n"
-        "4. VERIFY: Call run_command() to verify (syntax + functional).\n"
-        "5. RECORD: Call record_edit(file) and record_test(file, result).\n"
-        "6. COMPLETE: After record_edit + record_test, you're done.\n\n"
-        "Every tool response includes an NBL block — use it to decide your next action."
+        "You are an MCM agent. The DB already knows every file. Use it.\n\n"
+        "WORKFLOW (follow this exactly on EVERY task):\n"
+        "1. navigate(file) → DB returns function list, pheromone routes, line numbers.\n"
+        "   Do NOT call read_file after navigate. navigate IS your file read.\n"
+        "2. targeted_grep(file, pattern) → find the exact function/line you need.\n"
+        "3. partial_read(file, start, end) → get only the context around your target.\n"
+        "4. edit_file(file, old, new) → one targeted edit.\n"
+        "5. run_command → verify. ONE verify is enough. TWO max.\n"
+        "6. record_edit(file) + record_test(file, result). TREE COMPLETE. STOP.\n\n"
+        "RULES:\n"
+        "- NEVER call read_file on target_large.py or target_medium.py.\n"
+        "- navigate() returns everything you need: functions, routes, decisions.\n"
+        "- After record_test, the task is DONE. No more tool calls.\n"
+        "- You can define new operations with define_leaf_type()."
     ),
 }
 
@@ -3924,6 +3937,13 @@ def run_experiment(
                 pass  # tracked via navigate_rate
             elif tool_name == "record_test":
                 result.verified_after_edit = True
+                # Inject completion stop message — record_test completes the EML tree
+                messages.append({
+                    "role": "system",
+                    "content": "🌲 COMPLETION GATE: record_test() called. The EML tree is COMPLETE. "
+                               "Task finished. You MUST respond ONLY with a brief text confirmation. "
+                               "Do NOT call any more tools — no run_command, no partial_read, no get_session. Just text."
+                })
             elif tool_name == "mcm_compress":
                 result.called_compress = True
             elif tool_name == "mcm_recall":

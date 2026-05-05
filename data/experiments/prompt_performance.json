@@ -400,12 +400,40 @@
         "turns": 18,
         "task_id": "V",
         "timestamp": 1778020075.1892872
+      },
+      {
+        "completed": true,
+        "tokens": 45377,
+        "turns": 10,
+        "task_id": "E",
+        "timestamp": 1778023630.874354
+      },
+      {
+        "completed": true,
+        "tokens": 100773,
+        "turns": 18,
+        "task_id": "S",
+        "timestamp": 1778023809.7826438
+      },
+      {
+        "completed": true,
+        "tokens": 40382,
+        "turns": 9,
+        "task_id": "E",
+        "timestamp": 1778023923.8508494
+      },
+      {
+        "completed": true,
+        "tokens": 80890,
+        "turns": 15,
+        "task_id": "S",
+        "timestamp": 1778023964.5529065
       }
     ],
-    "completions": 38,
-    "total": 55,
-    "avg_tokens": 62849.65454545455,
-    "avg_turns": 11.0
+    "completions": 42,
+    "total": 59,
+    "avg_tokens": 63121.23728813559,
+    "avg_turns": 11.135593220338983
   },
   "off": {
     "runs": [
@@ -422,11 +450,81 @@
         "turns": 15,
         "task_id": "E",
         "timestamp": 1777996864.4066377
+      },
+      {
+        "completed": true,
+        "tokens": 51656,
+        "turns": 10,
+        "task_id": "I",
+        "timestamp": 1778021016.814987
+      },
+      {
+        "completed": true,
+        "tokens": 47295,
+        "turns": 10,
+        "task_id": "E",
+        "timestamp": 1778021088.2391393
+      },
+      {
+        "completed": true,
+        "tokens": 104246,
+        "turns": 17,
+        "task_id": "J",
+        "timestamp": 1778021181.3307374
+      },
+      {
+        "completed": true,
+        "tokens": 102400,
+        "turns": 17,
+        "task_id": "K",
+        "timestamp": 1778021583.5044234
+      },
+      {
+        "completed": true,
+        "tokens": 118716,
+        "turns": 18,
+        "task_id": "Q",
+        "timestamp": 1778021642.2478383
+      },
+      {
+        "completed": false,
+        "tokens": 111825,
+        "turns": 18,
+        "task_id": "R",
+        "timestamp": 1778021708.8543794
+      },
+      {
+        "completed": true,
+        "tokens": 69909,
+        "turns": 13,
+        "task_id": "S",
+        "timestamp": 1778021760.414144
+      },
+      {
+        "completed": false,
+        "tokens": 119612,
+        "turns": 18,
+        "task_id": "T",
+        "timestamp": 1778021810.4962592
+      },
+      {
+        "completed": true,
+        "tokens": 112884,
+        "turns": 18,
+        "task_id": "U",
+        "timestamp": 1778021862.0778353
+      },
+      {
+        "completed": false,
+        "tokens": 123265,
+        "turns": 18,
+        "task_id": "V",
+        "timestamp": 1778021918.693709
       }
     ],
-    "completions": 2,
-    "total": 2,
-    "avg_tokens": 60422.0,
-    "avg_turns": 11.5
+    "completions": 9,
+    "total": 12,
+    "avg_tokens": 90221.0,
+    "avg_turns": 15.0
   }
 }

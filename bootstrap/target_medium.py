@@ -160,6 +160,15 @@ def export_to_json(items: List[Item], filepath: str) -> None:
         json.dump(data, f, indent=2)
 
 
+def export_to_csv(items: list, filepath: str) -> None:
+    """Export items to a CSV file with columns: name, value, category."""
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["name", "value", "category"])
+        for item in items:
+            writer.writerow([item.name, item.value, item.category])
+
+
 def import_from_json(filepath: str) -> List[Item]:
     """Import items from a JSON file."""
     with open(filepath, "r") as f:

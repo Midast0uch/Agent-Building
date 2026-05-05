@@ -1,4 +1,6 @@
-"""Large target file for MCM experiments — simplified e-commerce backend."""
+"""
+Large target file for MCM experiments — simplified e-commerce backend.
+"""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -93,18 +95,6 @@ class Order:
         return False
 
 
-@dataclass
-class InventoryRecord:
-    product_id: str
-    quantity: int
-    reorder_threshold: int = 10
-    last_restocked: str = field(default_factory=lambda: datetime.now().isoformat())
-
-    @property
-    def needs_restock(self) -> bool:
-        return self.quantity <= self.reorder_threshold
-
-
 class Store:
     """Simplified e-commerce store backend."""
 
@@ -112,7 +102,6 @@ class Store:
         self._users: dict[str, User] = {}
         self._products: dict[str, Product] = {}
         self._orders: dict[str, Order] = {}
-        self._inventory: dict[str, InventoryRecord] = {}
         self._next_user_id = 1
         self._next_product_id = 1
         self._next_order_id = 1
@@ -156,6 +145,15 @@ class Store:
             return [u for u in self._users.values() if u.is_active]
         return list(self._users.values())
 
+    def find_users_by_city(self, city: str) -> list[User]:
+        """Find users whose primary address city matches the given city (case-insensitive)."""
+        city_lower = city.lower()
+        result = []
+        for user in self._users.values():
+            primary = user.get_primary_address()
+            if primary and primary.city.lower() == city_lower:
+                result.append(user)
+        return result
 
     def add_product(self, name: str, description: str, price: float, category: str, tags: list[str] | None = None) -> Product:
         """Create a new product with auto-generated ID."""
@@ -193,33 +191,9 @@ class Store:
                 results.append(product)
         return results
 
-    def get_products_by_category(self, category: str, sort_by: str = 'name', descending: bool = False, limit: int | None = None) -> list[Product]:
-        """Get all products in a given category.
-        
-        Args:
-            category: The category to filter by.
-            sort_by: Sort by 'name', 'price', or 'stock'. Default is 'name'.
-            descending: If True, sort in descending order. Default is False.
-            limit: Optional maximum number of results to return.
-        
-        Returns:
-            List of products in the category.
-        """
-        results = [p for p in self._products.values() if p.category.lower() == category.lower()]
-        
-        # Sort results
-        if sort_by == 'name':
-            results.sort(key=lambda p: p.name.lower(), reverse=descending)
-        elif sort_by == 'price':
-            results.sort(key=lambda p: p.price, reverse=descending)
-        elif sort_by == 'stock':
-            results.sort(key=lambda p: self.check_stock(p.product_id), reverse=descending)
-        
-        # Apply limit if specified
-        if limit is not None and limit > 0:
-            results = results[:limit]
-        
-        return results
+    def get_products_by_category(self, category: str) -> list[Product]:
+        """Get all products in a given category."""
+        return [p for p in self._products.values() if p.category.lower() == category.lower()]
 
     def create_order(self, user_id: str, items: list[tuple[str, int]]) -> Optional[Order]:
         """Create a new order. Each item is (product_id, quantity). Returns None if user not found."""
@@ -264,94 +238,3 @@ class Store:
         if not order:
             return None
         return order.total
-
-    def add_inventory(self, product_id: str, quantity: int, reorder_threshold: int = 10) -> Optional[InventoryRecord]:
-        """Add or update inventory for a product. Returns None if product not found."""
-        if product_id not in self._products:
-            return None
-        if product_id in self._inventory:
-            self._inventory[product_id].quantity += quantity
-            self._inventory[product_id].last_restocked = datetime.now().isoformat()
-        else:
-            record = InventoryRecord(product_id=product_id, quantity=quantity, reorder_threshold=reorder_threshold)
-            self._inventory[product_id] = record
-        return self._inventory[product_id]
-
-    def get_inventory(self, product_id: str) -> Optional[InventoryRecord]:
-        """Get inventory record for a product."""
-        return self._inventory.get(product_id)
-
-    def check_stock(self, product_id: str) -> int:
-        """Check stock level for a product. Returns -1 if not in inventory."""
-        record = self._inventory.get(product_id)
-        if record:
-            return record.quantity
-        return -1
-
-    def restock_product(self, product_id: str, quantity: int) -> bool:
-        """Restock a product. Returns False if product not in inventory."""
-        if product_id not in self._inventory:
-            return False
-        self._inventory[product_id].quantity += quantity
-        self._inventory[product_id].last_restocked = datetime.now().isoformat()
-        return True
-
-    def get_inventory_value(self) -> float:
-        """Calculate total value of all inventory (sum of product.price * inventory.quantity)."""
-        total_value = 0.0
-        for product_id, record in self._inventory.items():
-            product = self._products.get(product_id)
-            if product:
-                total_value += product.price * record.quantity
-        return total_value
-
-    def get_sales_report(self, start_date: str | None = None, end_date: str | None = None) -> dict:
-        """Generate a sales report with totals and order counts."""
-        orders = list(self._orders.values())
-        if start_date:
-            orders = [o for o in orders if o.created_at >= start_date]
-        if end_date:
-            orders = [o for o in orders if o.created_at <= end_date]
-        completed = [o for o in orders if o.status == "delivered"]
-        total_revenue = sum(o.total for o in completed)
-        return {
-            "total_orders": len(orders),
-            "completed_orders": len(completed),
-            "total_revenue": total_revenue,
-            "average_order_value": total_revenue / len(completed) if completed else 0,
-        }
-
-    def get_top_products(self, limit: int = 10) -> list[tuple[str, int]]:
-        """Get top products by total quantity sold across all delivered orders."""
-        product_sales: dict[str, int] = {}
-        for order in self._orders.values():
-            if order.status != "delivered":
-                continue
-            for item in order.items:
-                product_sales[item.product_id] = product_sales.get(item.product_id, 0) + item.quantity
-        sorted_sales = sorted(product_sales.items(), key=lambda x: x[1], reverse=True)
-        return sorted_sales[:limit]
-
-    def get_user_order_history(self, user_id: str) -> list[dict]:
-        """Get order history for a user with product details."""
-        user_orders = [o for o in self._orders.values() if o.user_id == user_id]
-        history = []
-        for order in user_orders:
-            items_info = []
-            for item in order.items:
-                product = self._products.get(item.product_id)
-                items_info.append({"product_id": item.product_id, "product_name": product.name if product else "Unknown", "quantity": item.quantity, "unit_price": item.unit_price, "subtotal": item.subtotal})
-            history.append({"order_id": order.order_id, "status": order.status, "total": order.total, "items": items_info, "created_at": order.created_at})
-        return history
-
-    def get_low_stock_products(self) -> list[tuple[str, int]]:
-        """Get all products that need restocking."""
-        return [(pid, rec.quantity) for pid, rec in self._inventory.items() if rec.needs_restock]
-
-    def get_all_categories(self) -> list[str]:
-        """Get unique list of all product categories."""
-        return list(set(p.category for p in self._products.values()))
-
-    def count_records(self) -> dict[str, int]:
-        """Count all record types in the store."""
-        return {"users": len(self._users), "products": len(self._products), "orders": len(self._orders), "inventory": len(self._inventory)}
