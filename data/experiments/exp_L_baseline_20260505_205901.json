@@ -1,0 +1,114 @@
+{
+  "task_id": "L",
+  "task_name": "Add find_by_name function (medium file, A/B test)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T20:58:28.928558",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 71449,
+  "total_output_tokens": 2424,
+  "total_reasoning_tokens": 0,
+  "turns": 14,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "pattern": "def search_items"
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "start_line": 125,
+        "end_line": 145
+      },
+      "turn": 3
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "old_text": ")\n\n\ndef validate_item(item: Item) -> Tuple[bool, List[str]]:",
+        "new_text": ")\n\n\ndef find_by_name(items: list, name: str) -> list:\n    \"\"\"Search through a list of Item objects and return all items whose name contains the search string (case-insensitive).\"\"\"\n    search_term = name.lower()\n    return [item for item in items if search_term in item.name.lower()]\n\n\ndef validate_item(item: Item) -> Tuple[bool, List[str]]:"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd /d C:\\Users\\midas\\AGENT && python -c \"from bootstrap.target_medium import Item, find_by_name; items = [Item('Apple', 1.0, 'fruit'), Item('BANANA', 2.0, 'fruit'), Item('cherry', 3.0, 'fruit')]; result = find_by_name(items, 'apple'); print(f'Found: {[i.name for i in result]}')\""
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd /d C:\\Users\\midas\\AGENT && python -c \"from bootstrap.target_medium import Item, find_by_name; items = [Item('Apple', 1.0, 'fruit'), Item('BANANA', 2.0, 'fruit'), Item('cherry', 3.0, 'fruit'), Item('APPLE PIE', 4.0, 'dessert')]; result = find_by_name(items, 'apple'); print(f'Found: {[i.name for i in result]}')\""
+      },
+      "turn": 6
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "description": "Added find_by_name function that searches items by name (case-insensitive)"
+      },
+      "turn": 7
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "result": "pass",
+        "description": "find_by_name function added and verified - searches items by name case-insensitively"
+      },
+      "turn": 8
+    },
+    {
+      "name": "get_session",
+      "args": {
+        "compact": true
+      },
+      "turn": 11
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "pattern": "def find_by_name"
+      },
+      "turn": 12
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "cd /d C:\\Users\\midas\\AGENT && python -c \"from bootstrap.target_medium import find_by_name, Item; items = [Item('Test', 1, 'cat')]; print('Function works:', find_by_name(items, 'test')[0].name == 'Test')\""
+      },
+      "turn": 13
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

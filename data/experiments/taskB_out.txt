@@ -1,0 +1,123 @@
+
+============================================================
+EXPERIMENT: Task B (Add a new PiN search feature)
+Parameter: baseline=default
+Model: minimax-m2.5
+System prompt: eml
+Suggested next: specific
+============================================================
+
+  Reset bootstrap/pin.py from bootstrap/pin.baseline
+  Turn 1: navigate({"file": "bootstrap/pin.py"})
+    → File: bootstrap/pin.py
+
+PiN Context:
+PiN SEARCH: 'bootstrap/pin.py' â€” 3 result(s)
+
+  pin_9394a5000...
+  Turn 2: partial_read({"file": "bootstrap/pin.py", "start_line": 284, "end_line": 317})
+    → Error in partial_read: 'charmap' codec can't decode byte 0x9d in position 6278: character maps to <u...
+  Turn 3: targeted_grep({"file": "bootstrap/pin.py", "pattern": "def cmd_count"})
+    → Grep results for 'def cmd_count' in bootstrap/pin.py:
+bootstrap\pin.py:284:def cmd_count(store: Coor...
+  Turn 4: targeted_grep({"file": "bootstrap/pin.py", "pattern": "def cmd_count|def cmd_list|def main"})
+    → Grep results for 'def cmd_count|def cmd_list|def main' in bootstrap/pin.py:
+bootstrap\pin.py:186:def...
+  Turn 5: targeted_grep({"file": "bootstrap/pin.py", "pattern": "argparse|add_argument|--count", "contex)
+    → Grep results for 'argparse|add_argument|--count' in bootstrap/pin.py:
+bootstrap\pin.py:49:import arg...
+  Turn 6: targeted_grep({"context": 50, "file": "bootstrap/pin.py", "pattern": "def main"})
+    → Grep results for 'def main' in bootstrap/pin.py:
+bootstrap\pin.py:649:def main():...
+  Turn 7: targeted_grep({"file": "bootstrap/pin.py", "pattern": "cmd_count\\(", "context": 3})
+    → Grep results for 'cmd_count\(' in bootstrap/pin.py:
+bootstrap\pin.py:284:def cmd_count(store: Coordi...
+  Turn 8: targeted_grep({"context": 5, "file": "bootstrap/pin.py", "pattern": "cmd_count\\(store"})
+    → Grep results for 'cmd_count\(store' in bootstrap/pin.py:
+bootstrap\pin.py:284:def cmd_count(store: C...
+  Turn 9: targeted_grep({"context": 10, "file": "bootstrap/pin.py", "pattern": "if args\\.count"})
+    → Grep results for 'if args\.count' in bootstrap/pin.py:
+bootstrap\pin.py:877:    elif args.count:...
+  Turn 10: targeted_grep({"context": 30, "file": "bootstrap/pin.py", "pattern": "elif args.count:"})
+    → Grep results for 'elif args.count:' in bootstrap/pin.py:
+bootstrap\pin.py:877:    elif args.count:...
+  Turn 11: targeted_grep({"context": 15, "file": "bootstrap/pin.py", "pattern": "args.update|args.list"})
+    → Grep results for 'args.update|args.list' in bootstrap/pin.py:
+bootstrap\pin.py:145:        pin_id=ar...
+  Turn 12: targeted_grep({"context": 3, "file": "bootstrap/pin.py", "pattern": "args.list|args.recent"})
+    → Grep results for 'args.list|args.recent' in bootstrap/pin.py:
+bootstrap\pin.py:861:    elif args.lis...
+  Turn 13: targeted_grep({"context": 15, "file": "bootstrap/pin.py", "pattern": "def cmd_count\\(store"})
+    → Grep results for 'def cmd_count\(store' in bootstrap/pin.py:
+bootstrap\pin.py:284:def cmd_count(stor...
+  Turn 14: run_command({"command": "sed -n '284,320p' bootstrap/pin.py"})
+    → 
+Exit code: 1
+Stderr: 'sed' is not recognized as an internal or external command,
+operable program o...
+  ⚠️ EML deadline at turn 15
+  Turn 15: run_command({"command": "powershell -Command \"Get-Content -Path 'bootstrap/pin.py' -ReadCou)
+    → ...
+  ⚠️ EML deadline at turn 16
+  Turn 16: run_command({"command": "python3 -c \"with open('bootstrap/pin.py', 'r', encoding='utf-8', e)
+    → def cmd_count(store: CoordinateStore, args) -> None:
+    """Show PiN type distribution statistics.""...
+  ⚠️ EML deadline at turn 17
+  Turn 17: run_command({"command": "python3 -c \"with open('bootstrap/pin.py', 'r', encoding='utf-8', e)
+    → def main():
+    parser = argparse.ArgumentParser(
+        description="PiN CLI â€” Primordial Inform...
+  ⚠️ EML deadline at turn 18
+  Turn 18: run_command({"command": "python3 -c \"with open('bootstrap/pin.py', 'r', encoding='utf-8', e)
+    → parser.add_argument("--notes", metavar="TEXT", help="Notes for the bridge")
+
+    # Project operation...
+
+============================================================
+EXPERIMENT RESULTS
+============================================================
+  Task: B — Add a new PiN search feature
+  Parameter: baseline=default
+  Model: minimax-m2.5
+  Reasoning: adaptive
+  Timestamp: 2026-05-05T21:46:06.780880
+
+  COMPLIANCE METRICS:
+    navigate_rate:    1.00
+    verify_rate:      1.00
+    compress_rate:    0.00
+    recall_rate:      0.00
+    completion:       False
+
+  TOKEN METRICS:
+    input_tokens:     92391
+    output_tokens:    1534
+    reasoning_tokens: 0
+    turns:            18
+
+  TOOL CALLS (18):
+    Turn 1: navigate({"file": "bootstrap/pin.py"})
+    Turn 2: partial_read({"file": "bootstrap/pin.py", "start_line": 284, "end_line": )
+    Turn 3: targeted_grep({"file": "bootstrap/pin.py", "pattern": "def cmd_count"})
+    Turn 4: targeted_grep({"file": "bootstrap/pin.py", "pattern": "def cmd_count|def c)
+    Turn 5: targeted_grep({"file": "bootstrap/pin.py", "pattern": "argparse|add_argume)
+    Turn 6: targeted_grep({"context": 50, "file": "bootstrap/pin.py", "pattern": "def )
+    Turn 7: targeted_grep({"file": "bootstrap/pin.py", "pattern": "cmd_count\\(", "con)
+    Turn 8: targeted_grep({"context": 5, "file": "bootstrap/pin.py", "pattern": "cmd_c)
+    Turn 9: targeted_grep({"context": 10, "file": "bootstrap/pin.py", "pattern": "if a)
+    Turn 10: targeted_grep({"context": 30, "file": "bootstrap/pin.py", "pattern": "elif)
+    Turn 11: targeted_grep({"context": 15, "file": "bootstrap/pin.py", "pattern": "args)
+    Turn 12: targeted_grep({"context": 3, "file": "bootstrap/pin.py", "pattern": "args.)
+    Turn 13: targeted_grep({"context": 15, "file": "bootstrap/pin.py", "pattern": "def )
+    Turn 14: run_command({"command": "sed -n '284,320p' bootstrap/pin.py"})
+    Turn 15: run_command({"command": "powershell -Command \"Get-Content -Path 'bootst)
+    Turn 16: run_command({"command": "python3 -c \"with open('bootstrap/pin.py', 'r',)
+    Turn 17: run_command({"command": "python3 -c \"with open('bootstrap/pin.py', 'r',)
+    Turn 18: run_command({"command": "python3 -c \"with open('bootstrap/pin.py', 'r',)
+============================================================
+
+Result saved to: C:\Users\midas\AGENT\bootstrap\..\data\experiments\exp_B_baseline_20260505_214638.json
+Result saved as PiN: pin_d37b2f2941ce
+  🌲 EML tree persisted (18 ops → 1196 chars)
+Result saved to experiment_runs table
+  🧭 Pheromone trail decayed: 17 tool edges weakened

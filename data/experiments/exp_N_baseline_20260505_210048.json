@@ -1,0 +1,100 @@
+{
+  "task_id": "N",
+  "task_name": "Refactor validate_item (medium file, A/B test)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T21:00:17.804778",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 73241,
+  "total_output_tokens": 2208,
+  "total_reasoning_tokens": 0,
+  "turns": 14,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "read_file",
+      "args": {
+        "file": "bootstrap/target_medium.py"
+      },
+      "turn": 2
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "pattern": "def validate_item",
+        "context": 20
+      },
+      "turn": 3
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "start_line": 142,
+        "end_line": 154
+      },
+      "turn": 4
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "old_text": "def validate_item(item: Item) -> Tuple[bool, List[str]]:\n    \"\"\"Validate an item and return (is_valid, list_of_errors).\"\"\"\n    errors = []\n    if not item.name or not item.name.strip():\n        errors.append(\"Name cannot be empty\")\n    if len(item.name) > 100:\n        errors.append(\"Name cannot exceed 100 characters\")\n    if item.value < 0:\n        errors.append(\"Value cannot be negative\")\n    if item.category not in [\"default\", \"premium\", \"budget\", \"special\"]:\n        errors.append(f\"Invalid category: {item.category}\")\n    return (len(errors) == 0, errors)",
+        "new_text": "def validate_item(item: Item) -> Dict[str, Any]:\n    \"\"\"Validate an item and return {'is_valid': bool, 'errors': list}.\"\"\"\n    errors = []\n    if not item.name or not item.name.strip():\n        errors.append(\"Name cannot be empty\")\n    if len(item.name) > 100:\n        errors.append(\"Name cannot exceed 100 characters\")\n    if item.value < 0:\n        errors.append(\"Value cannot be negative\")\n    if item.category not in [\"default\", \"premium\", \"budget\", \"special\"]:\n        errors.append(f\"Invalid category: {item.category}\")\n    return {'is_valid': len(errors) == 0, 'errors': errors}"
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python -c \"import sys; sys.path.insert(0, 'bootstrap'); from target_medium import validate_item, Item; item = Item(name='Test', value=10, category='default'); result = validate_item(item); print('Type:', type(result)); print('Result:', result)\""
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python -c \"import sys; sys.path.insert(0, 'bootstrap'); from target_medium import validate_item, Item; item = Item(name='', value=-5, category='invalid'); result = validate_item(item); print('is_valid:', result['is_valid']); print('errors:', result['errors'])\""
+      },
+      "turn": 7
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "description": "Refactored validate_item to return dict with 'is_valid' and 'errors' keys instead of tuple"
+      },
+      "turn": 8
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/target_medium.py",
+        "result": "pass",
+        "description": "validate_item now returns dict with 'is_valid' and 'errors' keys"
+      },
+      "turn": 9
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

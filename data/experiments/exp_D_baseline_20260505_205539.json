@@ -1,0 +1,165 @@
+{
+  "task_id": "D",
+  "task_name": "Fix a deliberately introduced bug",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T20:54:51.625095",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 127248,
+  "total_output_tokens": 5817,
+  "total_reasoning_tokens": 0,
+  "turns": 18,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "pattern": "degraded|healthy"
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 250,
+        "end_line": 275
+      },
+      "turn": 3
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 163,
+        "end_line": 175
+      },
+      "turn": 4
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "pattern": "get_metrics|noise_candidates|file_nodes"
+      },
+      "turn": 5
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 175,
+        "end_line": 200
+      },
+      "turn": 6
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 115,
+        "end_line": 145
+      },
+      "turn": 7
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 91,
+        "end_line": 115
+      },
+      "turn": 8
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "pattern": "def get_metrics|class CoordinateStore"
+      },
+      "turn": 9
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 1,
+        "end_line": 35
+      },
+      "turn": 10
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 30,
+        "end_line": 65
+      },
+      "turn": 11
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 230,
+        "end_line": 280
+      },
+      "turn": 12
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 170,
+        "end_line": 210
+      },
+      "turn": 14
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "old_text": "if metrics[\"active_warnings\"] > 10:\n        log(f\"DEGRADED: High warning count: {metrics['active_warnings']}\")\n        print(\"KYUDO DEGRADED: High warning count\")\n        return 1\n\n    if metrics[\"noise_candidates\"] / max(metrics[\"file_nodes\"], 1) > 0.3:",
+        "new_text": "if metrics[\"active_warnings\"] >= 5:\n        log(f\"DEGRADED: High warning count: {metrics['active_warnings']}\")\n        print(\"KYUDO DEGRADED: High warning count\")\n        return 1\n\n    if metrics[\"noise_candidates\"] / max(metrics[\"file_nodes\"], 1) >= 0.20:"
+      },
+      "turn": 16
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python -m py_compile bootstrap/kyudo.py && echo \"Syntax OK\""
+      },
+      "turn": 17
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 258,
+        "end_line": 272
+      },
+      "turn": 18
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

@@ -1,0 +1,169 @@
+{
+  "task_id": "T",
+  "task_name": "Refactor search_products (large file, prescriptive)",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T20:05:06.918364",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": false,
+  "total_input_tokens": 93876,
+  "total_output_tokens": 1716,
+  "total_reasoning_tokens": 0,
+  "turns": 18,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "target_large.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "target_large.py",
+        "pattern": "def search_products"
+      },
+      "turn": 2
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "target_medium.py",
+        "pattern": "def search_products"
+      },
+      "turn": 3
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "grep -r \"search_products\" . --include=\"*.py\" 2>/dev/null | head -20"
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "dir /b *.py"
+      },
+      "turn": 5
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "test_search.py",
+        "pattern": "search_products"
+      },
+      "turn": 6
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "test_refactor.py",
+        "pattern": "def search_products"
+      },
+      "turn": 7
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "findstr /s \"def search_products\" *.py"
+      },
+      "turn": 8
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "test_search.py"
+      },
+      "turn": 9
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "test_search.py",
+        "pattern": "class.*:"
+      },
+      "turn": 10
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "test_search.py",
+        "start_line": 1,
+        "end_line": 50
+      },
+      "turn": 11
+    },
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/target_large.py"
+      },
+      "turn": 12
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "start_line": 174,
+        "end_line": 184
+      },
+      "turn": 13
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "start_line": 50,
+        "end_line": 65
+      },
+      "turn": 14
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "old_text": "def search_products(self, query: str, category: str | None = None) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        return results",
+        "new_text": "def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:\n        \"\"\"Search products by text query, optionally filtered by category and sorted.\"\"\"\n        results = []\n        for product in self._products.values():\n            if category and product.category.lower() != category.lower():\n                continue\n            if product.matches_query(query):\n                results.append(product)\n        \n        # Sort results if sort_by is specified and not 'relevance'\n        if sort_by != 'relevance' and results:\n            reverse = descending\n            if sort_by == 'name':\n                results.sort(key=lambda p: p.name.lower(), reverse=reverse)\n            elif sort_by == 'price':\n                results.sort(key=lambda p: p.price, reverse=reverse)\n        \n        return results"
+      },
+      "turn": 15
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python test_search.py"
+      },
+      "turn": 16
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/target_large.py",
+        "description": "Added sort_by and descending parameters to search_products method"
+      },
+      "turn": 17
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "test_search.py",
+        "result": "pass"
+      },
+      "turn": 18
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

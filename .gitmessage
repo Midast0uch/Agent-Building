@@ -1,0 +1,17 @@
+feat: DB-native EML Round 9 — 87.5% completion, 25.8% token reduction
+
+read_file rewritten as DB-native tool (returns topology, not raw contents).
+record_test returns DB-derived EML tree state — agent knows it's done.
+navigate() returns function-level topology with line numbers.
+Pheromone paths filtered of read_file recommendations.
+Harness stays out of the thinking loop — DB IS the source of truth.
+Removed PatternDetector (EML tree self-completes at record leaves).
+
+Round 9 data: 21/24 tasks completed, 78K avg tokens (-25.8% vs R8).
+100% completion on large target file (14/14 tasks).
+Remaining work: medium-file refactors, python3→python on Windows.
+
+Documents updated: EML_VS_JSON_LIVE_EXPERIMENTS.md, EML_VS_JSON_ANALYSIS.md,
+EML_HARNESS_IMPROVEMENT_ROADMAP.md — all reflect DB-native architecture.
+
+Co-authored-by: CommandCodeBot <noreply@commandcode.ai>

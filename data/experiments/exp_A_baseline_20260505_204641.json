@@ -1,0 +1,86 @@
+{
+  "task_id": "A",
+  "task_name": "Add error handling to a function",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T20:46:17.942135",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": true,
+  "verified_file": true,
+  "total_input_tokens": 42238,
+  "total_output_tokens": 2037,
+  "total_reasoning_tokens": 0,
+  "turns": 8,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/session_start.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/session_start.py",
+        "start_line": 48,
+        "end_line": 74
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/session_start.py",
+        "start_line": 296,
+        "end_line": 310
+      },
+      "turn": 3
+    },
+    {
+      "name": "edit_file",
+      "args": {
+        "file": "bootstrap/session_start.py",
+        "old_text": "def run_kyudo() -> Tuple[int, str]:\n    \"\"\"Run KYUDO health gate and return exit code and message\"\"\"\n    try:\n        result = subprocess.run(\n            [sys.executable, os.path.join(script_dir, \"kyudo.py\")],\n            capture_output=True,\n            text=True,\n            timeout=30,\n        )\n        return result.returncode, result.stdout.strip()\n    except subprocess.TimeoutExpired as e:\n        log(f\"ERROR: KYUDO health check timed out after {e.timeout} seconds\")\n        return 2, f\"KYUDO health check timed out after {e.timeout} seconds\"\n    except FileNotFoundError as e:\n        log(f\"ERROR: KYUDO script not found: {e}\")\n        return 2, f\"KYUDO script not found at expected path: {e}\"\n    except PermissionError as e:\n        log(f\"ERROR: KYUDO script lacks execute permission: {e}\")\n        return 2, f\"KYUDO script is not executable: {e}\"\n    except OSError as e:\n        log(f\"ERROR: OS error running KYUDO: {e}\")\n        return 2, f\"OS error during KYUDO execution: {e}\"\n    except Exception as e:\n        log(f\"ERROR: Unexpected error running KYUDO: {type(e).__name__}: {e}\")\n        return 2, f\"KYUDO execution failed: {str(e)}\"",
+        "new_text": "def run_kyudo() -> Tuple[int, str]:\n    \"\"\"Run KYUDO health gate and return exit code and message\"\"\"\n    kyudo_script = os.path.join(script_dir, \"kyudo.py\")\n    try:\n        result = subprocess.run(\n            [sys.executable, kyudo_script],\n            capture_output=True,\n            text=True,\n            timeout=30,\n        )\n        return result.returncode, result.stdout.strip()\n    except subprocess.TimeoutExpired as e:\n        log(f\"TIMEOUT: KYUDO health check exceeded 30 second limit\")\n        return 2, f\"KYUDO health check timed out after 30 seconds - system may be overloaded\"\n    except FileNotFoundError as e:\n        log(f\"NOT_FOUND: KYUDO script not found at {kyudo_script}\")\n        return 2, f\"KYUDO script not found at expected path: {kyudo_script}\"\n    except PermissionError as e:\n        log(f\"PERMISSION: KYUDO script lacks execute permission: {kyudo_script}\")\n        return 2, f\"KYUDO script is not executable: {kyudo_script}\"\n    except OSError as e:\n        log(f\"OS_ERROR: OS error executing {kyudo_script}: {e}\")\n        return 2, f\"OS error during KYUDO execution: {e}\"\n    except Exception as e:\n        log(f\"UNEXPECTED: Unexpected error in KYUDO run: {type(e).__name__}: {e}\")\n        return 2, f\"KYUDO execution failed with unexpected error: {type(e).__name__}: {str(e)}\""
+      },
+      "turn": 4
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python3 -m py_compile bootstrap/session_start.py && echo \"Syntax OK\""
+      },
+      "turn": 5
+    },
+    {
+      "name": "record_edit",
+      "args": {
+        "file": "bootstrap/session_start.py",
+        "description": "Enhanced run_kyudo error handling with specific exception types, descriptive messages, and differentiated logging prefixes"
+      },
+      "turn": 6
+    },
+    {
+      "name": "record_test",
+      "args": {
+        "file": "bootstrap/session_start.py",
+        "result": "pass",
+        "description": "Syntax verification passed - enhanced error handling with specific exception types and differentiated log messages"
+      },
+      "turn": 7
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

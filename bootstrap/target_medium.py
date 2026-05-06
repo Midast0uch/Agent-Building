@@ -160,15 +160,6 @@ def export_to_json(items: List[Item], filepath: str) -> None:
         json.dump(data, f, indent=2)
 
 
-def export_to_csv(items: list, filepath: str) -> None:
-    """Export items to a CSV file with columns: name, value, category."""
-    with open(filepath, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["name", "value", "category"])
-        for item in items:
-            writer.writerow([item.name, item.value, item.category])
-
-
 def import_from_json(filepath: str) -> List[Item]:
     """Import items from a JSON file."""
     with open(filepath, "r") as f:
@@ -204,9 +195,7 @@ def merge_items(items_a: List[Item], items_b: List[Item]) -> List[Item]:
     return result
 
 
-def batch_update_category(
-    items: List[Item], new_category: str, name_filter: str = ""
-) -> Dict[str, Any]:
+def batch_update_category(items: List[Item], new_category: str, name_filter: str = '') -> Dict[str, Any]:
     """Update category for items matching a name filter.
 
     Returns a dict with:
@@ -228,7 +217,7 @@ def batch_update_category(
         )
         updated_items.append(updated_item)
         count += 1
-    return {"updated_items": updated_items, "count": count}
+    return {'updated_items': updated_items, 'count': count}
 
 
 # ─── Main ──────────────────────────────────────────────────────

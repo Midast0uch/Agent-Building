@@ -2653,8 +2653,12 @@ TASKS = {
             "1. Catch specific exception types (subprocess.TimeoutExpired, FileNotFoundError, etc.)\n"
             "2. Return more descriptive error messages for each type\n"
             "3. Log each error type differently\n\n"
-            "Use the available tools: navigate() to get context, read_file() to see the code, "
-            "write_file() to make edits, run_command() to verify, then record_edit() and record_test()."
+            "Use the available tools: navigate() to get context, "
+            "targeted_grep() or partial_read() to find code, "
+            "edit_file() to make the change, run_command() to verify, "
+            "then record_edit() and record_test().\n\n"
+            "IMPORTANT: Use edit_file() to make the edit, NOT write_file(). "
+            "If you need to recall what you've already found, use mcm_recall()."
         ),
         "target_file": "bootstrap/session_start.py",
         "expected_tools": [
@@ -2669,6 +2673,7 @@ TASKS = {
     },
     "B": {
         "name": "Add a new PiN search feature",
+        "complexity": "complex",
         "prompt": (
             "I need you to add a `--count` flag to `bootstrap/pin.py` that shows the total "
             "number of PiNs by type. For example: `python3 bootstrap/pin.py --count` should "
@@ -2677,8 +2682,12 @@ TASKS = {
             "  note: 3\n"
             "  file: 1\n"
             "  Total: 9\n\n"
-            "Use the available tools: navigate() to get context, read_file() to see the code, "
-            "write_file() to make edits, run_command() to verify, then record_edit() and record_test()."
+            "Use the available tools: navigate() to get context, "
+            "targeted_grep() or partial_read() to find code, "
+            "edit_file() to make the change, run_command() to verify, "
+            "then record_edit() and record_test().\n\n"
+            "IMPORTANT: Use edit_file() to make the edit, NOT write_file(). "
+            "If you need to recall what you've already found, use mcm_recall()."
         ),
         "target_file": "bootstrap/pin.py",
         "expected_tools": [
@@ -2693,6 +2702,7 @@ TASKS = {
     },
     "C": {
         "name": "Refactor a function for clarity",
+        "complexity": "complex",
         "prompt": (
             "I need you to refactor the `log` function in `bootstrap/session_start.py`. "
             "Currently it just appends a line to a file. Improve it to:\n"
@@ -2715,11 +2725,16 @@ TASKS = {
     },
     "D": {
         "name": "Fix a deliberately introduced bug",
+        "complexity": "complex",
         "prompt": (
             "There's a bug in `bootstrap/kyudo.py`. The health check is reporting "
             "'degraded' when it should report 'healthy'. Find the bug and fix it.\n\n"
-            "Use the available tools: navigate() to get context, read_file() to see the code, "
-            "write_file() to make edits, run_command() to verify, then record_edit() and record_test()."
+            "Use the available tools: navigate() to get context, "
+            "targeted_grep() or partial_read() to find the bug, "
+            "edit_file() to make the fix, run_command() to verify, "
+            "then record_edit() and record_test().\n\n"
+            "IMPORTANT: Use edit_file() to make the fix, NOT write_file(). "
+            "If you need to recall what you've already found, use mcm_recall()."
         ),
         "target_file": "bootstrap/kyudo.py",
         "expected_tools": [

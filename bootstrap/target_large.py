@@ -145,16 +145,6 @@ class Store:
             return [u for u in self._users.values() if u.is_active]
         return list(self._users.values())
 
-    def find_users_by_city(self, city: str) -> list[User]:
-        """Find users whose primary address city matches the given city (case-insensitive)."""
-        city_lower = city.lower()
-        result = []
-        for user in self._users.values():
-            primary = user.get_primary_address()
-            if primary and primary.city.lower() == city_lower:
-                result.append(user)
-        return result
-
     def add_product(self, name: str, description: str, price: float, category: str, tags: list[str] | None = None) -> Product:
         """Create a new product with auto-generated ID."""
         if not name or not name.strip():
@@ -181,14 +171,41 @@ class Store:
                 setattr(product, key, value)
         return product
 
-    def search_products(self, query: str, category: str | None = None) -> list[Product]:
-        """Search products by text query, optionally filtered by category."""
+    def search_products(self, query: str, category: str | None = None, sort_by: str | None = None, descending: bool = False) -> list[Product]:
+        """Search products by text query, optionally filtered by category.
+        
+        Args:
+            query: Search query string
+            category: Optional category filter
+            sort_by: Sort by 'name', 'price', or 'relevance' (default None, no sorting)
+            descending: If True, sort in descending order (default False)
+        """
         results = []
         for product in self._products.values():
             if category and product.category.lower() != category.lower():
                 continue
             if product.matches_query(query):
                 results.append(product)
+        
+        # Apply sorting if requested
+        if sort_by:
+            if sort_by == 'name':
+                results.sort(key=lambda p: p.name.lower(), reverse=descending)
+            elif sort_by == 'price':
+                results.sort(key=lambda p: p.price, reverse=descending)
+            elif sort_by == 'relevance':
+                # Sort by relevance: products with query in name first, then description, then tags
+                def relevance_key(p: Product) -> tuple[int, str]:
+                    q = query.lower()
+                    if q in p.name.lower():
+                        return (0, p.name.lower())
+                    elif q in p.description.lower():
+                        return (1, p.name.lower())
+                    elif q in p.tags:
+                        return (2, p.name.lower())
+                    return (3, p.name.lower())
+                results.sort(key=relevance_key, reverse=descending)
+        
         return results
 
     def get_products_by_category(self, category: str) -> list[Product]:

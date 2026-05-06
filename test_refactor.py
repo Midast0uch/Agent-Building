@@ -1,39 +1,47 @@
-from bootstrap.target_large import ProductData, Product
+import sys
+sys.path.insert(0, ".")
+from bootstrap.target_large import Store, Product
 
-# Create instance and add some test products
-db = ProductData()
-db._products = {
-    'P1': Product('P1', 'Banana', 'yellow', 1.99, 'fruit', stock=10),
-    'P2': Product('P2', 'Apple', 'red', 2.99, 'fruit', stock=5),
-    'P3': Product('P3', 'Carrot', 'orange', 0.99, 'vegetable', stock=20),
-}
+# Create store and test products
+store = Store()
+p1 = store.add_product('Apple', 'desc', 1.99, 'fruit')
+p1.stock = 10
+p2 = store.add_product('Banana', 'desc', 0.99, 'fruit')
+p2.stock = 5
 
-# Test backward compatibility - just category
-result = db.get_products_by_category('fruit')
-print(f'Backward compat (just category): {len(result)} products')
+# Test backward compatibility
+result = store.get_products_by_category('fruit')
+assert len(result) == 2, f"Expected 2, got {len(result)}"
+print("OK: backward compat")
 
-# Test with sort by name
-result = db.get_products_by_category('fruit', sort_by='name')
-print(f'Sort by name: {[p.name for p in result]}')
+# Test sort by name
+result = store.get_products_by_category('fruit', sort_by='name')
+assert result[0].name == 'Apple', f"Expected Apple, got {result[0].name}"
+print("OK: sort by name")
 
-# Test with sort by name descending
-result = db.get_products_by_category('fruit', sort_by='name', descending=True)
-print(f'Sort by name desc: {[p.name for p in result]}')
+# Test sort by price
+result = store.get_products_by_category('fruit', sort_by='price')
+assert result[0].name == 'Banana', f"Expected Banana (cheaper), got {result[0].name}"
+print("OK: sort by price")
 
-# Test with sort by price
-result = db.get_products_by_category('fruit', sort_by='price')
-print(f'Sort by price: {[p.price for p in result]}')
+# Test sort by price descending
+result = store.get_products_by_category('fruit', sort_by='price', descending=True)
+assert result[0].name == 'Apple', f"Expected Apple (expensive), got {result[0].name}"
+print("OK: sort by price desc")
 
-# Test with sort by stock
-result = db.get_products_by_category('fruit', sort_by='stock')
-print(f'Sort by stock: {[p.check_stock() for p in result]}')
+# Test sort by stock
+result = store.get_products_by_category('fruit', sort_by='stock')
+assert result[0].name == 'Apple', f"Expected Apple (more stock), got {result[0].name}"
+print("OK: sort by stock")
 
-# Test with limit
-result = db.get_products_by_category('fruit', limit=1)
-print(f'Limit 1: {[p.name for p in result]}')
+# Test limit
+result = store.get_products_by_category('fruit', limit=1)
+assert len(result) == 1, f"Expected 1, got {len(result)}"
+print("OK: limit")
 
-# Combined: sort by price descending, limit 1
-result = db.get_products_by_category('fruit', sort_by='price', descending=True, limit=1)
-print(f'Price desc limit 1: {[(p.name, p.price) for p in result]}')
+# Test combined sort and limit
+result = store.get_products_by_category('fruit', sort_by='price', limit=1)
+assert len(result) == 1, f"Expected 1, got {len(result)}"
+print("OK: sort + limit")
 
-print('\nAll tests passed!')
+print("ALL TESTS PASSED!")

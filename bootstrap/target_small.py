@@ -16,9 +16,9 @@ def add(a: int, b: int) -> int:
     return a + b
 
 
-def subtract(a: int, b: int) -> int:
-    """Subtract b from a."""
-    return a - b
+def count_vowels(text: str) -> int:
+    """Count vowels (a, e, i, o, u) in the text string."""
+    return sum(1 for char in text.lower() if char in 'aeiou')
 
 
 def main():

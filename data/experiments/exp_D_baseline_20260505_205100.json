@@ -1,0 +1,93 @@
+{
+  "task_id": "D",
+  "task_name": "Fix a deliberately introduced bug",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "minimax-m2.5",
+  "reasoning_mode": "adaptive",
+  "timestamp": "2026-05-05T20:50:34.144492",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": true,
+  "edited_file": false,
+  "verified_file": true,
+  "total_input_tokens": 45606,
+  "total_output_tokens": 3151,
+  "total_reasoning_tokens": 0,
+  "turns": 9,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "targeted_grep",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "pattern": "healthy|degraded"
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 245,
+        "end_line": 280
+      },
+      "turn": 3
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 163,
+        "end_line": 180
+      },
+      "turn": 4
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 168,
+        "end_line": 210
+      },
+      "turn": 5
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python bootstrap/kyudo.py"
+      },
+      "turn": 6
+    },
+    {
+      "name": "run_command",
+      "args": {
+        "command": "python -c \"from bootstrap.kyudo import collect_metrics, main; from bootstrap.kyudo import CoordinateStore, DATABASE_PATH; store = CoordinateStore(DATABASE_PATH); m = store.get_metrics(); print('active_warnings:', m.get('active_warnings')); print('noise_candidates:', m.get('noise_candidates')); print('file_nodes:', m.get('file_nodes')); print('noise_ratio:', m.get('noise_candidates',0) / max(m.get('file_nodes',1),1))\""
+      },
+      "turn": 7
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 255,
+        "end_line": 273
+      },
+      "turn": 8
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}
