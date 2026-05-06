@@ -2266,23 +2266,23 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                         name = stripped[6:].split("(")[0].split(":")[0].strip()
                         classes.append(f"  L{i+1}: class {name}")
                 if classes or funcs:
-                    func_topology = "\n📋 FILE STRUCTURE (use partial_read with these line numbers):\n"
+                    func_topology = f"\n📋 FILE STRUCTURE ({len(funcs)+len(classes)} functions/classes, use partial_read with line numbers):\n"
                     if classes:
                         func_topology += "\n".join(classes) + "\n"
                     if funcs:
-                        func_topology += "\n".join(funcs[-25:]) + "\n"
+                        func_topology += "\n".join(funcs[:50]) + "\n"
                 
-                # Minimal preview — just 15 lines, enough to see imports and class def
-                preview = "\n".join(lines[:min(15, total_lines)])
-                if total_lines > 15:
-                    preview += f"\n... ({total_lines} lines total)"
+                preview_lines = min(30, total_lines)
+                preview = f"📂 {file_path} — {total_lines} lines total\n"
+                preview += "\n".join(lines[:preview_lines])
+                if total_lines > preview_lines:
+                    preview += f"\n... ({total_lines - preview_lines} more lines)"
                 
                 response = (
-                    f"📂 DB-NATIVE READ: {file_path} ({total_lines} lines)\n"
                     f"{db_topology}"
                     f"{func_topology}\n"
-                    f"📄 PREVIEW (first 15 lines):\n{preview}\n\n"
-                    f"⚠️ read_file is DEPRECATED for large files. "
+                    f"{preview}\n\n"
+                    f"⚠️ read_file is DEPRECATED for files >100 lines. "
                     f"Use targeted_grep(pattern) to find functions. "
                     f"Use partial_read(start, end) for specific line ranges. "
                     f"The line numbers above tell you exactly where to look."

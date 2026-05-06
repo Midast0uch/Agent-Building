@@ -1,3 +1,3 @@
-fix: add encoding=utf-8 to partial_read to fix Windows cp1252 crash on pin.py
+fix: show first 50 functions (not last 25) in read_file topology, expand preview to 30 lines
 
 Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
