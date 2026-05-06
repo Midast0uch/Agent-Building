@@ -1,0 +1,106 @@
+
+============================================================
+EXPERIMENT: Task B (Add a new PiN search feature)
+Parameter: baseline=default
+Model: deepseek-v4-flash
+System prompt: eml
+Suggested next: specific
+============================================================
+
+  Reset bootstrap/pin.py from bootstrap/pin.baseline
+  Turn 1: navigate({"file": "bootstrap/pin.py"})
+    → File: bootstrap/pin.py
+
+PiN Context:
+PiN SEARCH: 'bootstrap/pin.py' â€” 3 result(s)
+
+  pin_53057b3cf...
+  Turn 2: partial_read({"file": "bootstrap/pin.py", "start_line": 284, "end_line": 317})
+    → Lines 284-317 of bootstrap/pin.py:
+284: def cmd_count(store: CoordinateStore, args) -> None:
+285:   ...
+  Turn 2: partial_read({"file": "bootstrap/pin.py", "start_line": 649, "end_line": 750})
+    → Lines 649-750 of bootstrap/pin.py:
+649: def main():
+650:     parser = argparse.ArgumentParser(
+651: ...
+  Turn 3: partial_read({"file": "bootstrap/pin.py", "start_line": 685, "end_line": 780})
+    → Lines 685-780 of bootstrap/pin.py:
+685:         metavar="SESSION_ID",
+686:         help="Get all PiN...
+  Turn 4: partial_read({"file": "bootstrap/pin.py", "start_line": 725, "end_line": 830})
+    → Lines 725-830 of bootstrap/pin.py:
+725:         "--bridges",
+726:         metavar="LANDMARK_ID",
+727...
+  Turn 5: partial_read({"file": "bootstrap/pin.py", "start_line": 763, "end_line": 850})
+    → Lines 763-850 of bootstrap/pin.py:
+763:     # Project operations
+764:     parser.add_argument(
+765: ...
+  Turn 6: partial_read({"file": "bootstrap/pin.py", "start_line": 798, "end_line": 900})
+    → Lines 798-899 of bootstrap/pin.py:
+798:     )
+799:     parser.add_argument(
+800:         "--content-...
+  Turn 7: partial_read({"file": "bootstrap/pin.py", "start_line": 838, "end_line": 920})
+    → Lines 838-899 of bootstrap/pin.py:
+838:     parser.add_argument(
+839:         "--json-stdin",
+840:  ...
+  Turn 8: edit_file({})
+    → Error: File not found: ...
+  Turn 9: edit_file({})
+    → Error: File not found: ...
+  Turn 10: edit_file({})
+    → Error: File not found: ...
+  Turn 11: targeted_sed({"file": "bootstrap/pin.py", "command": "284,316c\\\ndef cmd_count(store: Coordi)
+    → targeted_sed not supported on Windows: 284,316c\
+def cmd_count(store: CoordinateStore, args) -> None...
+  Turn 12: edit_file({})
+    → Error: File not found: ...
+
+============================================================
+EXPERIMENT RESULTS
+============================================================
+  Task: B — Add a new PiN search feature
+  Parameter: baseline=default
+  Model: deepseek-v4-flash
+  Reasoning: adaptive
+  Timestamp: 2026-05-06T10:58:20.896999
+
+  COMPLIANCE METRICS:
+    navigate_rate:    1.00
+    verify_rate:      1.00
+    compress_rate:    0.00
+    recall_rate:      0.00
+    completion:       False
+
+  TOKEN METRICS:
+    input_tokens:     76873
+    output_tokens:    3225
+    reasoning_tokens: 425
+    turns:            12
+
+  TOOL CALLS (13):
+    Turn 1: navigate({"file": "bootstrap/pin.py"})
+    Turn 2: partial_read({"file": "bootstrap/pin.py", "start_line": 284, "end_line": )
+    Turn 2: partial_read({"file": "bootstrap/pin.py", "start_line": 649, "end_line": )
+    Turn 3: partial_read({"file": "bootstrap/pin.py", "start_line": 685, "end_line": )
+    Turn 4: partial_read({"file": "bootstrap/pin.py", "start_line": 725, "end_line": )
+    Turn 5: partial_read({"file": "bootstrap/pin.py", "start_line": 763, "end_line": )
+    Turn 6: partial_read({"file": "bootstrap/pin.py", "start_line": 798, "end_line": )
+    Turn 7: partial_read({"file": "bootstrap/pin.py", "start_line": 838, "end_line": )
+    Turn 8: edit_file({})
+    Turn 9: edit_file({})
+    Turn 10: edit_file({})
+    Turn 11: targeted_sed({"file": "bootstrap/pin.py", "command": "284,316c\\\ndef cmd)
+    Turn 12: edit_file({})
+============================================================
+
+Result saved to: C:\Users\midas\AGENT\bootstrap\..\data\experiments\exp_B_baseline_20260506_105926.json
+Result saved as PiN: pin_448e544e2407
+  🌲 EML tree persisted (13 ops → 381 chars)
+Result saved to experiment_runs table
+  🧭 Pheromone trail decayed: 12 tool edges weakened
+  🌱 Evolved leaf: 'edit_after_3_explores' (task B failed with 7 explores)

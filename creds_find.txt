@@ -1,0 +1,44 @@
+1127:MINIMAX_MODEL = "minimax-m2.5"
+1130:MAX_TOKENS_MINIMAX = 1024  # MiniMax needs more tokens per response
+1133:# This key routes through OpenCode's proxy to access MiniMax M2.5
+1134:_OPENCODE_API_KEY = None
+1138:def _load_minimax_credentials():
+1140:    These credentials route through OpenCode's proxy to access MiniMax M2.5."""
+1141:    global _OPENCODE_API_KEY, _OPENCODE_BASE_URL
+1142:    if _OPENCODE_API_KEY is not None:
+1155:                    if key == "OPENCODE_API_KEY":
+1156:                        _OPENCODE_API_KEY = value
+1161:    if not _OPENCODE_API_KEY:
+1162:        _OPENCODE_API_KEY = os.environ.get("OPENCODE_API_KEY", "")
+1176:    """Call LM Studio or MiniMax chat completion API.
+1177:    Routes MiniMax models through the MiniMax API directly (with .env credentials)."""
+1182:    _load_minimax_credentials()
+1183:    if _OPENCODE_API_KEY and _OPENCODE_BASE_URL:
+1185:        api_key = _OPENCODE_API_KEY
+1186:    elif model == MINIMAX_MODEL:
+1188:        api_key = ""
+1190:    if api_key and base_url.startswith("https://opencode"):
+1204:                "Authorization": f"Bearer {api_key}",
+3838:            MAX_TOKENS_MINIMAX
+3839:            if "minimax" in model.lower() or "m2" in model.lower()
+4636:    "minimax-m2.5": {
+4638:        "max_tokens": MAX_TOKENS_MINIMAX,
+4653:    if "minimax" in model.lower() or "m2" in model.lower():
+4654:        return MODEL_CONFIGS["minimax-m2.5"]
+4664:    model: str = MINIMAX_MODEL,
+4775:    model: str = MINIMAX_MODEL,
+4918:    model: str = MINIMAX_MODEL,
+5095:    model: str = MINIMAX_MODEL,
+5191:        models = [MINIMAX_MODEL]
+5233:    model: str = MINIMAX_MODEL,
+5260:            MAX_TOKENS_MINIMAX
+5261:            if "minimax" in model.lower() or "m2" in model.lower()
+5410:    model: str = MINIMAX_MODEL,
+5460:            MAX_TOKENS_MINIMAX
+5461:            if "minimax" in model.lower() or "m2" in model.lower()
+5713:            MAX_TOKENS_MINIMAX
+5714:            if "minimax" in model.lower() or "m2" in model.lower()
+5961:        "--model", default=MINIMAX_MODEL, help=f"Model name (default: {MINIMAX_MODEL})"
+6047:        default=MINIMAX_MODEL,
+6048:        help=f"Comma-separated model names for batch (default: {MINIMAX_MODEL})",
+6286:    max_tokens = MAX_TOKENS_MINIMAX if "minimax" in args.model.lower() else MAX_TOKENS

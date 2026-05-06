@@ -43,6 +43,21 @@ except ImportError:
     _EML_AVAILABLE = False
 
 
+# ─── Windows Cross-Platform: python3 → python monkey-patch ───
+# On Windows, Python is installed as "python" not "python3".
+# All subprocess.run calls that use "python3" get auto-translated.
+if sys.platform == "win32":
+    _original_subprocess_run = subprocess.run
+    def _patched_run(*args, **kwargs):
+        if args and isinstance(args[0], list):
+            args_list = list(args[0])
+            for i, arg in enumerate(args_list):
+                if isinstance(arg, str) and arg.endswith("python3"):
+                    args_list[i] = arg.replace("python3", "python")
+            args = (args_list,) + args[1:]
+        return _original_subprocess_run(*args, **kwargs)
+    subprocess.run = _patched_run
+
 # ─── Pattern Detection & Recovery Guidance (EML v3) ──────────
 
 class PatternDetector:
@@ -1172,7 +1187,7 @@ def call_lm_studio(
         base_url = "https://opencode.ai/zen/go/v1"
         api_key = ""
 
-    if api_key and base_url.startswith("https://opencode"):
+    if api_key:
         data = {
             "model": model,
             "messages": messages,
@@ -1191,8 +1206,10 @@ def call_lm_studio(
             },
         )
 
+        import ssl
         try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            ctx = ssl.create_default_context()
+            with urllib.request.urlopen(req, timeout=120, context=ctx) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
                 # Normalize usage field — OpenCode proxy may use different keys
                 if "usage" in result and result["usage"] is not None:
@@ -1224,7 +1241,9 @@ def call_lm_studio(
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        import ssl as _ssl_fb2
+        _ctx2 = _ssl_fb2.create_default_context()
+        with urllib.request.urlopen(req, timeout=60, context=_ctx2) as resp:
             result = json.loads(resp.read().decode("utf-8"))
             # Normalize usage field — different providers may use different keys
             if "usage" in result and result["usage"] is not None:
@@ -2316,12 +2335,16 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
 
         elif tool_name == "run_command":
             command = tool_args.get("command", "")
+            # ─── Windows cross-platform: translate python3 → python ───
+            # Windows Python installers use "python", not "python3"
+            if sys.platform == "win32" and "python3" in command:
+                command = command.replace("python3", "python")
             # Build coordinate graph: chain entry for verification commands
             is_verify = any(
                 verify_cmd in command
                 for verify_cmd in [
                     "ast.parse",
-                    "python3",
+                    "python",
                     "pytest",
                     "node",
                     "npm test",
@@ -2348,12 +2371,13 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                     timeout=15,
                     cwd=os.path.join(script_dir, ".."),
                 )
-                output = result.stdout.strip()
+                output = (result.stdout or "").strip()
                 if result.returncode != 0:
                     output += f"\nExit code: {result.returncode}"
-                    if result.stderr.strip():
-                        output += f"\nStderr: {result.stderr.strip()[:500]}"
-                return output[:1500]  # Truncate
+                    stderr_text = (result.stderr or "").strip()
+                    if stderr_text:
+                        output += f"\nStderr: {stderr_text[:500]}"
+                return output[:1500] if output else "(no output)"
             except subprocess.TimeoutExpired:
                 return "Error: Command timed out"
             except Exception as e:
@@ -2365,7 +2389,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             new_text = tool_args.get("new_text", "")
             full_path = os.path.join(script_dir, "..", file_path)
             try:
-                with open(full_path, "r") as f:
+                with open(full_path, "r", encoding="utf-8") as f:
                     content = f.read()
                 if old_text not in content:
                     return f"Error: old_text not found in {file_path}. Use run_command with grep to find the exact text."

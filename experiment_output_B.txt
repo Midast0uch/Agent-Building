@@ -1,0 +1,41 @@
+
+============================================================
+EXPERIMENT: Task B (Add a new PiN search feature)
+Parameter: baseline=default
+Model: minimax-m2.5
+System prompt: prescriptive
+Suggested next: specific
+============================================================
+
+  Reset bootstrap/pin.py from bootstrap/pin.baseline
+  ERROR: HTTP 401: Authentication Fails (governor)
+
+============================================================
+EXPERIMENT RESULTS
+============================================================
+  Task: B — Add a new PiN search feature
+  Parameter: baseline=default
+  Model: minimax-m2.5
+  Reasoning: off
+  Timestamp: 2026-05-06T10:38:46.263019
+
+  COMPLIANCE METRICS:
+    navigate_rate:    1.00
+    verify_rate:      1.00
+    compress_rate:    0.00
+    recall_rate:      0.00
+    completion:       False
+
+  TOKEN METRICS:
+    input_tokens:     0
+    output_tokens:    0
+    reasoning_tokens: 0
+    turns:            0
+
+  TOOL CALLS (0):
+============================================================
+
+Result saved to: C:\Users\midas\AGENT\bootstrap\..\data\experiments\exp_B_baseline_20260506_103847.json
+Result saved as PiN: pin_d9b385c9f0a8
+  🌲 EML tree persisted (0 ops → 1 chars)
+Result saved to experiment_runs table

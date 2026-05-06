@@ -1,0 +1,103 @@
+Exception in thread Thread-11 (_readerthread):
+Traceback (most recent call last):
+  File "C:\Python314\Lib\threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "C:\Python314\Lib\threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\subprocess.py", line 1614, in _readerthread
+    buffer.append(fh.read())
+                  ~~~~~~~^^
+  File "C:\Python314\Lib\encodings\cp1252.py", line 23, in decode
+    return codecs.charmap_decode(input,self.errors,decoding_table)[0]
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeDecodeError: 'charmap' codec can't decode byte 0x9d in position 515: character maps to <undefined>
+
+============================================================
+EXPERIMENT: Task C (Refactor a function for clarity)
+Parameter: baseline=default
+Model: deepseek-v4-flash
+System prompt: eml
+Suggested next: specific
+============================================================
+
+  Reset bootstrap/session_start.py from bootstrap/session_start.baseline
+  Turn 1: navigate({"file": "bootstrap/session_start.py"})
+    → File: bootstrap/session_start.py
+
+PiN Context:
+PiN SEARCH: 'bootstrap/session_start.py' â€” 3 result...
+  Turn 2: targeted_grep({"file": "bootstrap/session_start.py", "pattern": "def log", "context": 10})
+    → Grep results for 'def log' in bootstrap/session_start.py:
+bootstrap\session_start.py:296:def log(mes...
+  Turn 3: partial_read({"file": "bootstrap/session_start.py", "start_line": 296, "end_line": 310})
+    → Lines 296-310 of bootstrap/session_start.py:
+296: def log(message: str):
+297:     """Log message wit...
+  Turn 4: edit_file({"file": "bootstrap/session_start.py", "old_text": "def log(message: str):\n    )
+    → Error: old_text not found in bootstrap/session_start.py. Use run_command with grep to find the exact...
+  Turn 5: run_command({"command": "sed -n '296,308p' bootstrap/session_start.py"})
+    → 
+Exit code: 1
+Stderr: 'sed' is not recognized as an internal or external command,
+operable program o...
+  Turn 6: run_command({"command": "python -c \"with open('bootstrap/session_start.py', 'r') as f: line)
+    → Error: 'NoneType' object has no attribute 'strip'...
+  Turn 7: run_command({"command": "python -c \"with open('bootstrap/session_start.py', 'r', encoding=')
+    → 'def log(message: str):\n    """Log message with timestamp, silently ignoring write failures"""\n   ...
+  Turn 8: edit_file({"file": "bootstrap/session_start.py", "old_text": "def log(message: str):\n    )
+    → Error: old_text not found in bootstrap/session_start.py. Use run_command with grep to find the exact...
+  Turn 9: run_command({"command": "python -c \"\nwith open('bootstrap/session_start.py', 'r', encoding)
+    → ...
+  Turn 10: run_command({"command": "python -c \"\nwith open('bootstrap/session_start.py', 'r', encoding)
+    → ...
+  Turn 11: run_command({"command": "type bootstrap\\session_start.py | findstr /n /c:\"def log\""})
+    → 296:def log(message: str):...
+  Turn 12: partial_read({"file": "bootstrap/session_start.py", "start_line": 296, "end_line": 310})
+    → Lines 296-310 of bootstrap/session_start.py:
+296: def log(message: str):
+297:     """Log message wit...
+
+============================================================
+EXPERIMENT RESULTS
+============================================================
+  Task: C — Refactor a function for clarity
+  Parameter: baseline=default
+  Model: deepseek-v4-flash
+  Reasoning: adaptive
+  Timestamp: 2026-05-06T11:00:09.622619
+
+  COMPLIANCE METRICS:
+    navigate_rate:    1.00
+    verify_rate:      1.00
+    compress_rate:    0.00
+    recall_rate:      0.00
+    completion:       False
+
+  TOKEN METRICS:
+    input_tokens:     59555
+    output_tokens:    1937
+    reasoning_tokens: 276
+    turns:            12
+
+  TOOL CALLS (12):
+    Turn 1: navigate({"file": "bootstrap/session_start.py"})
+    Turn 2: targeted_grep({"file": "bootstrap/session_start.py", "pattern": "def log",)
+    Turn 3: partial_read({"file": "bootstrap/session_start.py", "start_line": 296, "e)
+    Turn 4: edit_file({"file": "bootstrap/session_start.py", "old_text": "def log()
+    Turn 5: run_command({"command": "sed -n '296,308p' bootstrap/session_start.py"})
+    Turn 6: run_command({"command": "python -c \"with open('bootstrap/session_start.)
+    Turn 7: run_command({"command": "python -c \"with open('bootstrap/session_start.)
+    Turn 8: edit_file({"file": "bootstrap/session_start.py", "old_text": "def log()
+    Turn 9: run_command({"command": "python -c \"\nwith open('bootstrap/session_star)
+    Turn 10: run_command({"command": "python -c \"\nwith open('bootstrap/session_star)
+    Turn 11: run_command({"command": "type bootstrap\\session_start.py | findstr /n /)
+    Turn 12: partial_read({"file": "bootstrap/session_start.py", "start_line": 296, "e)
+============================================================
+
+Result saved to: C:\Users\midas\AGENT\bootstrap\..\data\experiments\exp_C_baseline_20260506_110056.json
+Result saved as PiN: pin_51f762de15e3
+  🌲 EML tree persisted (12 ops → 4195 chars)
+Result saved to experiment_runs table
+  🧭 Pheromone trail decayed: 11 tool edges weakened

@@ -1,0 +1,72 @@
+
+============================================================
+EXPERIMENT: Task D (Fix a deliberately introduced bug)
+Parameter: baseline=default
+Model: deepseek-v4-flash
+System prompt: eml
+Suggested next: specific
+============================================================
+
+  Reset bootstrap/kyudo.py from bootstrap/kyudo.baseline
+  🧭 Pheromone path loaded: navigate → targeted_grep → partial_read → partial_read → partial_read → run_command → run_command → partial_read
+  Turn 1: navigate({"file": "bootstrap/kyudo.py"})
+    → File: bootstrap/kyudo.py
+
+PiN Context:
+PiN SEARCH: 'bootstrap/kyudo.py' â€” 3 result(s)
+
+  pin_53057...
+  Turn 2: targeted_grep({"file": "bootstrap/kyudo.py", "pattern": "degraded|healthy|health", "context": )
+    → Grep results for 'degraded|healthy|health' in bootstrap/kyudo.py:
+bootstrap\kyudo.py:3:KYUDO Health ...
+  Turn 3: partial_read({"file": "bootstrap/kyudo.py", "start_line": 205, "end_line": 280})
+    → Lines 205-276 of bootstrap/kyudo.py:
+205: def main() -> int:
+206:     """Run KYUDO health gate"""
+20...
+  Turn 4: partial_read({"file": "bootstrap/kyudo.py", "start_line": 244, "end_line": 276})
+    → Lines 244-276 of bootstrap/kyudo.py:
+244:     if not identity_ok:
+245:         log(f"REPAIRING: {msg...
+  Turn 5: partial_read({})
+    → Error: File not found: ...
+  Turn 6: partial_read({"file": "bootstrap/kyudo.py", "start_line": 163, "end_line": 205})
+    → Lines 163-205 of bootstrap/kyudo.py:
+163: def collect_metrics(store: CoordinateStore) -> Dict[str, A...
+
+============================================================
+EXPERIMENT RESULTS
+============================================================
+  Task: D — Fix a deliberately introduced bug
+  Parameter: baseline=default
+  Model: deepseek-v4-flash
+  Reasoning: adaptive
+  Timestamp: 2026-05-06T11:01:28.469687
+
+  COMPLIANCE METRICS:
+    navigate_rate:    1.00
+    verify_rate:      1.00
+    compress_rate:    0.00
+    recall_rate:      0.00
+    completion:       False
+
+  TOKEN METRICS:
+    input_tokens:     34073
+    output_tokens:    1504
+    reasoning_tokens: 1067
+    turns:            7
+
+  TOOL CALLS (6):
+    Turn 1: navigate({"file": "bootstrap/kyudo.py"})
+    Turn 2: targeted_grep({"file": "bootstrap/kyudo.py", "pattern": "degraded|healthy|)
+    Turn 3: partial_read({"file": "bootstrap/kyudo.py", "start_line": 205, "end_line")
+    Turn 4: partial_read({"file": "bootstrap/kyudo.py", "start_line": 244, "end_line")
+    Turn 5: partial_read({})
+    Turn 6: partial_read({"file": "bootstrap/kyudo.py", "start_line": 163, "end_line")
+============================================================
+
+Result saved to: C:\Users\midas\AGENT\bootstrap\..\data\experiments\exp_D_baseline_20260506_110201.json
+Result saved as PiN: pin_5b334e12b43d
+  🌲 EML tree persisted (6 ops → 206 chars)
+Result saved to experiment_runs table
+  🧭 Pheromone trail decayed: 5 tool edges weakened

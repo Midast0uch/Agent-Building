@@ -743,12 +743,47 @@
         "turns": 18,
         "task_id": "B",
         "timestamp": 1778041062.4615762
+      },
+      {
+        "completed": false,
+        "tokens": 0,
+        "turns": 0,
+        "task_id": "B",
+        "timestamp": 1778079031.71314
+      },
+      {
+        "completed": false,
+        "tokens": 80098,
+        "turns": 12,
+        "task_id": "B",
+        "timestamp": 1778079566.4473946
+      },
+      {
+        "completed": false,
+        "tokens": 61492,
+        "turns": 12,
+        "task_id": "C",
+        "timestamp": 1778079656.3378882
+      },
+      {
+        "completed": false,
+        "tokens": 35577,
+        "turns": 7,
+        "task_id": "D",
+        "timestamp": 1778079721.802425
+      },
+      {
+        "completed": false,
+        "tokens": 140723,
+        "turns": 18,
+        "task_id": "B",
+        "timestamp": 1778081846.960966
       }
     ],
     "completions": 66,
-    "total": 104,
-    "avg_tokens": 72796.32692307692,
-    "avg_turns": 12.682692307692308
+    "total": 109,
+    "avg_tokens": 72373.46788990825,
+    "avg_turns": 12.55045871559633
   },
   "off": {
     "runs": [
@@ -842,11 +877,18 @@
         "turns": 18,
         "task_id": "B",
         "timestamp": 1778043043.5013897
+      },
+      {
+        "completed": false,
+        "tokens": 0,
+        "turns": 0,
+        "task_id": "B",
+        "timestamp": 1778078327.1070797
       }
     ],
     "completions": 9,
-    "total": 13,
-    "avg_tokens": 93004.76923076923,
-    "avg_turns": 15.23076923076923
+    "total": 14,
+    "avg_tokens": 86361.57142857143,
+    "avg_turns": 14.142857142857142
   }
 }
