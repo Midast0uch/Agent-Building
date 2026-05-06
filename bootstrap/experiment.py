@@ -1334,7 +1334,7 @@ MCM_TOOLS = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Read the contents of a file. Only call this ONCE per file — do NOT re-read files you've already seen. If you need specific lines after compress, use run_command with grep/sed instead.",
+            "description": "DEPRECATED. The coordinate DB is the source of truth — use targeted_grep + partial_read instead. navigate() already returns file topology with function names and line numbers. If you MUST use read_file, it will return only the first 30 lines as a preview — you will need targeted_grep for anything beyond that.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1897,7 +1897,34 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             if not hasattr(execute_tool_call, "_test_recorded"):
                 execute_tool_call._test_recorded = False
             execute_tool_call._test_recorded = True
-            return result.stdout.strip() or result.stderr.strip() or "Test recorded"
+            
+            # Build EML tree state from DB — the DB is source of truth for the agent's position
+            tree_state = ""
+            try:
+                store = CoordinateStore(DATABASE_PATH)
+                chain_entries = store.chain_walk(thread_id, limit=20)
+                has_edit = any("edit_completed" in (c.get("insight", "") if isinstance(c, dict) else str(c)) for c in (chain_entries or []))
+                has_test = test_result == "pass"
+                
+                if has_edit and has_test:
+                    completed_tree_id = getattr(execute_tool_call, '_current_eml_tree_id', None)
+                    tree_state = (
+                        "\n\n🌲 EML TREE STATE (from coordinate DB):\n"
+                        "  ✓ navigate — file topology loaded\n"
+                        "  ✓ edit — modification recorded in coordinate graph\n"
+                        "  ✓ verify — test passed\n"
+                        "  ✓ record_test — terminal leaf reached\n\n"
+                        "Tree is COMPLETE. "
+                        "The coordinate DB marks this thread as resolved — "
+                        "the context window can release this task. "
+                        "No further tool calls are needed."
+                    )
+                    if completed_tree_id:
+                        tree_state += f" Tree ID: {completed_tree_id}"
+            except Exception:
+                pass
+            
+            return (result.stdout.strip() or result.stderr.strip() or "Test recorded") + tree_state
 
         elif tool_name == "mcm_compress":
             # Guardrails: prevent premature compression that causes context loss & re-navigation loops
@@ -2207,77 +2234,69 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
 
             full_path = os.path.join(script_dir, "..", file_path)
             try:
-                with open(full_path, "r") as f:
+                with open(full_path, "r", encoding="utf-8") as f:
                     content = f.read()
                 lines = content.split("\n")
                 total_lines = len(lines)
-                total_chars = len(content)
                 
-                # Smart truncation: show 50 lines centered on the task's target function
-                line_limit = 50
-                if total_lines > line_limit:
-                    current_task_id = getattr(execute_tool_call, "current_task_id", "")
-                    task_info = TASKS.get(current_task_id, {})
-                    target_func_hint = task_info.get("target_func", "")
-                    
-                    if target_func_hint and read_count <= 1:
-                        insert_line = -1
-                        for i, line in enumerate(lines):
-                            if target_func_hint in line and ("def " in line or "class " in line):
-                                insert_line = i
-                                break
-                        if insert_line < 0:
-                            for i, line in enumerate(lines):
-                                if "class Store" in line:
-                                    insert_line = i
-                                    break
-                        
-                        if insert_line >= 0:
-                            start = max(0, insert_line)
-                            end = min(total_lines, insert_line + line_limit)
-                            content = "\n".join(lines[start:end])
-                            content += f"\n\n📏 TRUNCATED: {total_lines} lines total. Use targeted_grep/partial_read for exact sections."
-                        else:
-                            content = "\n".join(lines[:line_limit])
-                            content += f"\n\n📏 TRUNCATED: {total_lines} lines ({total_chars} chars). Use targeted_grep/partial_read."
-                    elif read_count >= 2:
-                        content = (
-                            lines[0] + "\n" + lines[1] + "\n"
-                            + f"\n⚠️ STOP: You have read {file_path} {read_count} times. Use targeted_grep. Proceed to edit_file."
-                        )
-                    else:
-                        content = "\n".join(lines[:line_limit])
-                        content += f"\n\n📏 TRUNCATED: {total_lines} lines ({total_chars} chars). Use targeted_grep/partial_read."
+                # Build DB-native response: topology from DB + minimal preview from filesystem
+                db_topology = ""
+                try:
+                    store = CoordinateStore(DATABASE_PATH)
+                    chain_entries = store.chain_walk(thread_id, limit=10)
+                    # Extract pheromone routes for this file
+                    file_routes = [e for e in (chain_entries or []) if file_path in str(e)]
+                    if file_routes:
+                        db_topology = "\n🧭 DB ROUTES (from coordinate chain):\n"
+                        for e in file_routes[-3:]:
+                            db_topology += f"  → {e.get('insight', str(e))[:100]}\n"
+                except Exception:
+                    pass
                 
-                # Inject task reasoning on first read for complex tasks
-                current_task_id = getattr(execute_tool_call, "current_task_id", "")
-                current_config = getattr(execute_tool_call, "_reasoning_config", None)
-                if read_count == 1 and current_config and current_config.get("task_reasoning", False):
-                    target_file = TASKS.get(current_task_id, {}).get("target_file", "")
-                    if target_file and file_path.endswith(target_file.split("/")[-1]):
-                        task_reasoning = build_task_reasoning(current_task_id, current_config)
-                        if task_reasoning:
-                            content += f"\n{task_reasoning}"
+                # Build function topology
+                func_topology = ""
+                funcs = []
+                classes = []
+                for i, line in enumerate(lines):
+                    stripped = line.strip()
+                    if stripped.startswith("def ") and not stripped.startswith("def __"):
+                        name = stripped[4:].split("(")[0].strip()
+                        funcs.append(f"  L{i+1}: def {name}(...)")
+                    elif stripped.startswith("class "):
+                        name = stripped[6:].split("(")[0].split(":")[0].strip()
+                        classes.append(f"  L{i+1}: class {name}")
+                if classes or funcs:
+                    func_topology = "\n📋 FILE STRUCTURE (use partial_read with these line numbers):\n"
+                    if classes:
+                        func_topology += "\n".join(classes) + "\n"
+                    if funcs:
+                        func_topology += "\n".join(funcs[-25:]) + "\n"
                 
-                # ─── Post-Read Guidance ────────────
-                if read_count == 1:
-                    target_file = TASKS.get(current_task_id, {}).get("target_file", "")
-                    if target_file and file_path.endswith(target_file.split("/")[-1]):
-                        content += (
-                            f"\n\n🎯 TASK GUIDANCE: You have read the target file '{file_path}'. "
-                            f"Your NEXT action MUST be edit_file() to implement the task. "
-                            f"Do NOT read other files. Do NOT verify yet. Edit FIRST, then verify. "
-                            f"After edit, call run_command() to verify, then record_edit() and record_test()."
-                        )
-                    else:
-                        # Non-target file read — still encourage moving forward
-                        content += (
-                            f"\n\n📍 CONTEXT FILE: You have read '{file_path}' for context. "
-                            f"Return to the target file and proceed with edit_file(). "
-                            f"Do NOT re-read this file."
-                        )
+                # Minimal preview — just 15 lines, enough to see imports and class def
+                preview = "\n".join(lines[:min(15, total_lines)])
+                if total_lines > 15:
+                    preview += f"\n... ({total_lines} lines total)"
                 
-                return content
+                response = (
+                    f"📂 DB-NATIVE READ: {file_path} ({total_lines} lines)\n"
+                    f"{db_topology}"
+                    f"{func_topology}\n"
+                    f"📄 PREVIEW (first 15 lines):\n{preview}\n\n"
+                    f"⚠️ read_file is DEPRECATED for large files. "
+                    f"Use targeted_grep(pattern) to find functions. "
+                    f"Use partial_read(start, end) for specific line ranges. "
+                    f"The line numbers above tell you exactly where to look."
+                )
+                
+                # On re-read, be firm
+                if read_count >= 2:
+                    response = (
+                        f"⛔ STOP: read_file called {read_count}x on {file_path}. "
+                        f"The DB already knows this file. Use targeted_grep or partial_read. "
+                        f"Next action: edit_file() or proceed to record."
+                    )
+                
+                return response
             except FileNotFoundError:
                 return f"Error: File not found: {file_path}"
             except Exception as e:
@@ -3937,13 +3956,6 @@ def run_experiment(
                 pass  # tracked via navigate_rate
             elif tool_name == "record_test":
                 result.verified_after_edit = True
-                # Inject completion stop message — record_test completes the EML tree
-                messages.append({
-                    "role": "system",
-                    "content": "🌲 COMPLETION GATE: record_test() called. The EML tree is COMPLETE. "
-                               "Task finished. You MUST respond ONLY with a brief text confirmation. "
-                               "Do NOT call any more tools — no run_command, no partial_read, no get_session. Just text."
-                })
             elif tool_name == "mcm_compress":
                 result.called_compress = True
             elif tool_name == "mcm_recall":

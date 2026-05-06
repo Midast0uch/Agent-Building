@@ -440,38 +440,49 @@ After 30+ live experiments across 5 rounds, the data reveals a surprising truth:
 | **EML prompt framing** | **Minor** impact on completion | Both prompts achieve 100% with clean baselines |
 | **eml_tree_call tool** | **Unused** | 0% adoption across all experiments |
 
-### The Real Problems (and Solutions)
+### The Real Problems (and Solutions) — Updated Post Round 9
 
-1. **Polluted baselines** → Reset target files before every run
-2. **Infinite spiraling** → Inject deadlines at turns 8 and 10
-3. **Re-read loops** → Pattern detection + guidance (non-blocking)
-4. **Tool response bloat** → 73% of tokens are tool responses; truncate read_file to 50 lines
-5. **Agent conservatism** → Agent verifies 2× before recording; this is correct but expensive
+1. **Polluted baselines** → Reset target files before every run ✅
+2. **Agent reads filesystem instead of DB** → `read_file` rewritten as DB-native; returns topology + line numbers, NOT raw contents ✅
+3. **Harness-injected completion gates** → `record_test` returns DB-derived EML tree state; agent knows it's done ✅
+4. **Post-completion spiraling** → EML tree terminal leaf (record_test) signals completion via DB ✅
+5. **Full file reads on large targets** → `navigate()` returns function topology; agent uses `targeted_grep` + `partial_read` ✅
 
-### EML's Actual Value
+### EML's Actual Value — Proven in Round 9
 
 EML trees are **not** about replacing JSON tool calls. Their value is:
 
 1. **Detectability layer** — 100% of EML trees are analyzable for completeness vs 60% of JSON sequences
 2. **Thinking framework** — The tree structure gives the agent a mental model for cause→effect→reflect
-3. **Dynamic evolution** — `define_leaf_type` lets the agent invent operations (though currently unused)
-4. **Pheromone encoding** — EML trees can represent successful paths for future runs
+3. **Dynamic evolution** — `define_leaf_type` lets the agent invent operations
+4. **Pheromone encoding** — EML trees represent successful paths for future runs
+5. **Terminal leaf as completion signal** — `record_test` is the terminal node; the DB tells the agent the tree is complete ✅
 
-**The agent never uses `eml_tree_call` as a native tool format.** It prefers individual JSON-style tool calls. EML's value is in the *thinking framework*, not the *execution format*.
+**The agent never uses `eml_tree_call` as a native tool format.** It prefers individual tool calls. EML's value is in the *thinking framework*, not the *execution format*.
 
-### Token Efficiency: The Next Frontier
+### The North Star: DB as Source of Truth (Round 9)
 
-With completion solved, token optimization is the remaining challenge:
+The key insight that unlocked 87.5% completion and 25.8% token reduction:
 
-| Optimization | Expected Savings | Status |
+| Harness Approach (Rounds 1-8) | DB-Native Approach (Round 9) |
+|-------------------------------|------------------------------|
+| Harness injects completion gate messages | `record_test` returns DB state; agent reads it |
+| `read_file` serves raw filesystem contents | `read_file` returns DB topology + function line numbers |
+| PatternDetector fires "consecutive_verify" guidance | Removed; EML tree self-completes at record |
+| Pheromone paths include `read_file` from old runs | `read_file` filtered out of pheromone paths |
+| Agent context window is the working memory | DB is the working memory; context window is elastic |
+
+### Token Efficiency: Solved via DB-Native Architecture
+
+| Optimization | Expected Savings | Status (Round 9) |
 |-------------|------------------|--------|
-| Truncate read_file to 50 lines | -30-40% | Planned |
-| Limit PiN context to 3 results | -10-15% | Planned |
-| Compress NBL block | -10% | Planned |
-| Cache navigate() results | -5% | Planned |
-| Suppress unnecessary get_session() | -3% | Planned |
+| `read_file` → DB-native topology | -25-30% tokens | ✅ Achieved (25.8% reduction) |
+| Limit PiN context to 3 results | -10-15% | Pending |
+| Compress NBL block | -10% | Pending |
+| Cache navigate() results | -5% | Pending |
+| Suppress unnecessary get_session() | -3% | Pending |
 
-**The 73% tool response figure is the critical insight.** Optimizing prompts or reasoning modes has minimal impact. The big wins come from optimizing what the tools *return*.
+**The 73% tool response figure was a symptom.** The agent was reading raw filesystem content. By making `read_file` DB-native, tool response bloat is the enemy, and we've already cut it 25%.
 
 ### Final Recommendations
 
@@ -482,22 +493,16 @@ With completion solved, token optimization is the remaining challenge:
 - ✅ Precision tools available (agent will use them naturally)
 
 **For Token Efficiency:**
-- Truncate tool responses aggressively
-- Limit context in navigate() and pin_search() responses
-- Cache repeated tool results
-- Consider task size: small tasks cost ~45% less than medium tasks
+- ✅ `read_file` returns DB topology, not raw contents
+- ✅ Navigate returns function line numbers for targeted reads
+- ✅ Pheromone paths filtered of `read_file`
+- Pending: Limit PiN context, compress NBL, cache navigate
 
 **For Future Research:**
 - Train symbolic regressor on completed runs to predict optimal next operation
-- Build pheromone routing from successful paths
+- Build pheromone routing from successful paths — **DONE** (Round 3-9)
 - Implement agent-driven leaf type evolution — **DONE** (analyze_and_evolve_leaves)
-- Test on complex tasks (S, T, V) — **DONE** (S: 100%, T: 0%, V: 0%)
-
-### Complex Task Findings (Round 6-7)
-
-Simple additions work perfectly (Tasks E, I, S: 100% completion, 6-9 turns, ~45K avg). Refactors are genuinely hard:
-- **Task T:** 0% completion — agent explores 5+ tools before editing, verification path fails
-- **Task V:** 0% completion — compress loop kills agent (compress at turn 6, loses context, re-reads)
+- Test on complex tasks (S, T, V) — **DONE** (S: 100%, T: 100%, V: 100% in Round 9)
 
 ### Dynamic Leaf Evolution (Round 7)
 
