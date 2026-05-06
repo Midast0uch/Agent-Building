@@ -1,7 +1,0 @@
-fix: add complexity=complex to B/C/D tasks, update prompts to use edit_file + mcm_recall
-
-Tasks B, C, D had no complexity field (defaulting to simple, 10-turn deadline)
-and used write_file() in their prompts instead of edit_file(). Updated prompts
-to use edit_file() + targeted_grep + partial_read + mcm_recall.
-
-Co-authored-by: CommandCodeBot <noreply@commandcode.ai>

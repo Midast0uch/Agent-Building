@@ -729,12 +729,26 @@
         "turns": 18,
         "task_id": "B",
         "timestamp": 1778032554.3572805
+      },
+      {
+        "completed": false,
+        "tokens": 98905,
+        "turns": 18,
+        "task_id": "B",
+        "timestamp": 1778038111.9297464
+      },
+      {
+        "completed": false,
+        "tokens": 103332,
+        "turns": 18,
+        "task_id": "B",
+        "timestamp": 1778041062.4615762
       }
     ],
     "completions": 66,
-    "total": 102,
-    "avg_tokens": 72240.99019607843,
-    "avg_turns": 12.57843137254902
+    "total": 104,
+    "avg_tokens": 72796.32692307692,
+    "avg_turns": 12.682692307692308
   },
   "off": {
     "runs": [
@@ -821,11 +835,18 @@
         "turns": 18,
         "task_id": "V",
         "timestamp": 1778021918.693709
+      },
+      {
+        "completed": false,
+        "tokens": 126410,
+        "turns": 18,
+        "task_id": "B",
+        "timestamp": 1778043043.5013897
       }
     ],
     "completions": 9,
-    "total": 12,
-    "avg_tokens": 90221.0,
-    "avg_turns": 15.0
+    "total": 13,
+    "avg_tokens": 93004.76923076923,
+    "avg_turns": 15.23076923076923
   }
 }

@@ -1,0 +1,3 @@
+fix: add encoding=utf-8 to partial_read to fix Windows cp1252 crash on pin.py
+
+Co-authored-by: CommandCodeBot <noreply@commandcode.ai>

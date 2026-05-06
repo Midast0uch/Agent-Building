@@ -2481,7 +2481,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             end_line = tool_args.get("end_line", start_line + 20)
             full_path = os.path.join(script_dir, "..", file_path)
             try:
-                with open(full_path, "r") as f:
+                with open(full_path, "r", encoding="utf-8") as f:
                     lines = f.readlines()
                 start = max(0, start_line - 1)
                 end = min(len(lines), end_line)
@@ -2702,7 +2702,6 @@ TASKS = {
     },
     "C": {
         "name": "Refactor a function for clarity",
-        "complexity": "complex",
         "prompt": (
             "I need you to refactor the `log` function in `bootstrap/session_start.py`. "
             "Currently it just appends a line to a file. Improve it to:\n"
@@ -2725,7 +2724,6 @@ TASKS = {
     },
     "D": {
         "name": "Fix a deliberately introduced bug",
-        "complexity": "complex",
         "prompt": (
             "There's a bug in `bootstrap/kyudo.py`. The health check is reporting "
             "'degraded' when it should report 'healthy'. Find the bug and fix it.\n\n"
