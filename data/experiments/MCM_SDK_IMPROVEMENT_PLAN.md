@@ -458,7 +458,26 @@ class EMLTreeProtocol:
             "recent_events": events[:5],
             "last_session": last_session,
             "unrecorded_edits": unrecorded,
+            "recording_compliance": self._recording_health(),
             "prescriptive_next": "recall ✓. Next: navigate() to explore file structure."
+        }
+
+    def _recording_health(self) -> dict:
+        """Session-level recording compliance — replaces plugin auto-hooks.
+        
+        Returns counts that the agent sees in every get_session() response:
+        - edits_recorded / total_edits → compliance percentage
+        - tests_recorded / total_tests → test coverage
+        - unrecorded file list
+        
+        Healthy sessions maintain 100% compliance. The agent sees degradation
+        and naturally calls record_edit to restore it — self-reinforcing.
+        """
+        edits = self.events.get_unverified_edits() if self.events else []
+        return {
+            "unrecorded_edits": len(edits),
+            "unrecorded_files": [e.get("file_path", "?") for e in edits],
+            "status": "healthy" if not edits else f"degraded ({len(edits)} unrecorded)"
         }
 
     # ── Context Health (Session-Level — GAP-11) ─────────────────────────
@@ -796,6 +815,7 @@ Agent describes task — tries to call navigate("auth.py")
 Agent calls get_session()          ← 250 tokens (LEAN)
   ├─ NBL string (50 tokens)       — same compact vector, unchanged
   ├─ Last session summary          — "edited auth.py, test passed, confidence 0.85"
+  ├─ Recording compliance          — "healthy — 0 unrecorded edits" (always present)
   ├─ Unverified edits count        — "2 files have unrecorded changes"
   ├─ Tree state                    — "stage=think, leaf=recall"
   ├─ prescriptive_next             — "recall ✓. Next: navigate()"
@@ -837,6 +857,123 @@ Agent works on the task
 ### Why Gate > Injection
 
 Injection is broadcast — the agent gets topology for 50 files it may never touch. Those tokens inflate every subsequent turn in the conversation history. The tree gate is handshake — the agent declares its target, the DB returns only that file's context.
+
+---
+
+## MCP Client Configuration
+
+The MCM SDK registers as an MCP server via standard client configuration. No plugin required — the client discovers tools through the MCP stdio protocol.
+
+### Claude Desktop / Claude Code
+
+```json
+// claude_desktop_config.json or .claude/mcp.json
+{
+  "mcpServers": {
+    "mcm": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp"],
+      "cwd": "/path/to/your/project"
+    }
+  }
+}
+```
+
+### Cursor
+
+```json
+// .cursor/mcp.json
+{
+  "mcpServers": {
+    "mcm": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp"],
+      "cwd": "${workspaceFolder}"
+    }
+  }
+}
+```
+
+### OpenCode / Other Clients
+
+```json
+{
+  "mcpServers": {
+    "mcm": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp"],
+      "cwd": "."
+    }
+  }
+}
+```
+
+**What the client discovers:** On startup, `mcp.py` lists all available MCM tools via the MCP `tools/list` protocol. The client sees: `get_session`, `navigate`, `pin_search`, `mcm_recall`, `targeted_grep`, `partial_read`, `record_edit`, `record_test`, `mcm_compress`, `pin_add`, `pin_list`, and (Wave 3) `submit_plan`. The agent can call any of them immediately — no injection needed.
+
+---
+
+## Recording Compliance — Replacing Plugin Hooks
+
+**The problem you flagged:** Without the OpenCode plugin's `tool.execute.after` hook that auto-called `record_edit` after every edit, will the agent consistently record its edits? Warnings are passive — what makes recording actually happen?
+
+**How the tree replaces hooks:** Not by auto-recording, but by making recording the agent's natural completion instinct.
+
+### The Mechanism
+
+```
+After every edit → mcp.py handler response format (Step 1.3):
+
+┌─────────────────────────────────────────────────────────┐
+│ 🔴 RECORD REQUIRED: record_edit('auth.py')              │  ← prescriptive_next FIRST
+│                                                         │
+│ Edit applied to auth.py (lines 120-145)                 │  ← edit confirmation
+│                                                         │
+│ Tree: edit ✓ → next: verify. run_command to test.       │  ← tree position
+│ Health: 1 unrecorded edit                               │  ← recording compliance
+└─────────────────────────────────────────────────────────┘
+```
+
+The prescriptive_next is the **first text** the agent reads — always visible, never buried. After edit, it says "record_edit now." After verify, it says "record_test now." After record, it says "task complete."
+
+### Self-Reinforcing Recording Loop
+
+```
+Agent calls get_session() at any point:
+  └─ recording_compliance: { "unrecorded_edits": 3, "status": "degraded" }
+     ↓
+Agent sees: "Session health: degraded — 3 unrecorded edits"
+     ↓
+Agent's natural response: call record_edit() to restore health to "healthy"
+     ↓
+Next get_session() → recording_compliance: { "status": "healthy" }
+     ↓
+Agent learns: recording = healthy session. Skipping = degraded session.
+```
+
+### Why This Works (Experimental Evidence)
+
+| Experiment Finding | How the Tree Applies It |
+|---|---|
+| Agents follow prescriptive guidance (Exp 32: zero re-reads) | Prescriptive_next is the FIRST text in every response |
+| Completion dependence drives recording (harness required record_edit to finish) | Tree's terminal leaf only activates after record → task stays "incomplete" |
+| Agents prefer healthy state (Round 5: context health signals reduced token waste) | Recording compliance is a visible session metric the agent wants to maintain |
+| Blocking kills behavior (Round 1: 0% completion) | Recording is never forced — it's incentivized through health visibility |
+
+### What `get_session()` Returns for Recording Health
+
+```
+get_session() response:
+  ├─ NBL: "stage=think, leaf=recall"
+  ├─ Last session: "edited auth.py, test passed, confidence 0.85"
+  ├─ Recording compliance: "healthy — 0 unrecorded edits"     ← ALWAYS PRESENT
+  │   OR: "degraded — 3 unrecorded edits (auth.py, db.py, config.py)"
+  ├─ prescriptive_next: "recall ✓. Next: navigate()"
+  └─ context_health: "0%"
+```
+
+The recording compliance metric never disappears. Every `get_session()` returns it. The agent can't escape seeing the degradation. It becomes a persistent signal, just like the plugin's hook was — but visible, not automatic.
+
+This creates a **verifiable loop**: the agent calls get_session(), sees recording health, acts to restore it by calling record_edit, verifies it's healthy on next get_session(). No hooks needed because the agent's own check-in creates the accountability.
 
 ---
 
@@ -953,7 +1090,7 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 | `protocols/knowledge.py` | + relevance scoring, + make `search_memory()` primary |
 | `protocols/nbl.py` | + tree state flags in NBL vector (position 34, GAP-20) |
 | `protocols/topology.py` | + `get_file_size()`, + `get_function_map()` (GAP-3) |
-| `mcp.py` | + tree validation in every handler (never blocks, GAP-5), + context health in every response |
+| `mcp.py` | + tree validation in every handler (never blocks, GAP-5), + `prescriptive_next` as first text in every response, + `context_health` in every response, + `recording_compliance` in get_session() |
 
 ---
 
@@ -977,7 +1114,7 @@ The tree is the foundation — everything else depends on it.
 |------|------|--------|
 | 1.1 | NEW `mcm/protocols/tree.py` | Implement EMLTreeProtocol with fluid gate validation, recall context, adaptive prescriptives |
 | 1.2 | `mcm/mcp.py` | Route every handler through `tree.validate_operation()` (always returns `allowed=True`) |
-| 1.3 | `mcm/mcp.py` | Add `prescriptive_next` and `context_health` to every response |
+| 1.3 | `mcm/mcp.py` | Add `prescriptive_next` as first text in every response, `context_health` in every response, and `recording_compliance` in get_session() |
 | 1.4 | `mcm/mcp.py` | Add post-completion detection via `tree.is_complete()` |
 | 1.5 | `mcm/protocols/topology.py` | Add `get_file_size()`, `get_function_map()` for recall context |
 | 1.6 | `mcm/protocols/lifecycle.py` | Add `compress_with_prescription()` |
@@ -1034,7 +1171,8 @@ Phase 5 levers and platform integrations.
 | 5 | **Tree as guidance, adapters as optional** | Tree works for every MCP client via prescriptive redirection (never blocks). Adapters add auto-recording for platforms with hooks. (GAP-5: redirect, never block) |
 | 6 | **Agent-controlled pruning** | Tree signals session-level context health (GAP-11). Agent decides when to compress. No automatic pruning. |
 | 7 | **Task type is output, not input** | All trees use the same generic sequence. The tree observes behavior via `_tool_to_leaf()` and visit counts. Recorded path becomes task type for instant replay. (GAP-7) |
-| 8 | **Integrity is an implicit leaf** | No MCP tool maps to INTEGRITY. `validate_edit()` performs the hash check AND marks the integrity leaf as completed. Matches what the experiment harness actually did. (GAP-1) |
+| 9 | **Prescriptive_next is always text-visible** | Prepended as first text in every MCP tool response. Never in a separate JSON field that clients might not render. The agent always reads the tree's guidance. |
+| 10 | **Recording compliance replaces plugin hooks** | Plugin auto-recorded via `tool.execute.after`. Tree makes recording health a persistent, visible session metric. Agent sees degradation and restores it. Self-reinforcing, not automatic. |
 
 ---
 
