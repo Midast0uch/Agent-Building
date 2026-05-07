@@ -1593,19 +1593,24 @@ RECALL → EXPLORE → LOCATE → READ → INTEGRITY → EDIT → VERIFY
 
 ## 📍 IMPLEMENTATION RESUME POINT
 
-**Stopped after:** Wave 1.5 integration test — 25/25 PASS
+**Stopped after:** Wave 2 core items complete
 **Completed:**
 - Wave 1.1: `mcm/protocols/tree.py` — fluid gate EML tree (450 lines)
 - Wave 1.2-1.4: `mcm/mcp.py` — dispatch wrapper with prescriptive_next + context_health
-- Wave 1.5-1.9: `topology.py` (get_file_size, get_function_map), `events.py` (3 methods), `lifecycle.py` (3 methods)
+- Wave 1.5-1.9: `topology.py`, `events.py`, `lifecycle.py` protocol methods
 - Wave 1.10: `lifecycle.py` (save/load_tree_state)
 - A7: `run_command` MCM tool with `python3` → `python` Windows translation
-- A1: `read_file` MCM tool with medium-file redirection (topology + first 50 lines)
+- A1: `read_file` MCM tool with medium-file redirection
 - A2: Re-edit path after failed verify / record_test(fail)
 - A3: record_edit prerequisite before record_test → TERMINAL
-- Wave 1.5 integration test: 25/25 PASS — validates redirect (GAP-5), recall, GAP-6 session-scoped recall, GAP-3 methods, GAP-1 integrity, paired ops (mark_recorded, mark_terminal), A2 re-edit, GAP-8 adaptive prescriptives, recording compliance, GAP-11 session-level health
-- SQL fixes: lifecycle file_count→schema columns, events id→event_id ×3, tree GAP-6 recall sharing
+- Wave 1.5 integration test: 25/25 PASS
+- Wave 2.1: `mcm/protocols/cache.py` — ResponseCache with TTL + invalidation
+- Wave 2.2: `client.py` + `mcp.py` cache integration (check before dispatch, save after)
+- A5: `submit_plan` MCP tool — plan validation + batch execution
+- A4: NBL `tree_stage` encoding — position 34, `set_tree_stage()` in wrapper
+- A6: Instant replay — `suggest_instant_replay()` in events.py + `replay_task` tool
 
-**Next steps:** Wave 2 — submit_plan + instant replay + NBL tree_stage encoding
+**Next steps:** Wave 2.3-2.5 (knowledge rewrite, missing-args recovery) OR Wave 3 (adapters)
 **Branch:** `phase5-eml-tree` in `C:\Users\midas\mcm-sdk-phase5`
+**Commit:** `11aa7d1` (Wave 2: Cache + submit_plan + NBL tree_stage + instant replay)
 
