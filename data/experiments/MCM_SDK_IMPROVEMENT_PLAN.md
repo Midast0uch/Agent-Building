@@ -1130,6 +1130,7 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 | `mcm-plugin/` (entire directory) | Replaced by optional `adapters/` + tree enforcement |
 | `.so`/`.pyd` compiled files | Plain Python with obfuscation |
 | `license.py` compiled module | Rewritten as thin HTTP client |
+| `kyudo.py` standalone | Redundant with `health.py` Kyudo class |
 | `actions/suggested.json` | Replaced by tree's dynamic `prescriptive_next` |
 
 ---
@@ -1318,3 +1319,4 @@ Savings categorized into independent groups. Guidance-related savings (tree + pr
 
 *Plan generated from 71+ live experiments across 11 rounds, 3 models, 24 tasks.*
 *Primary source: EML_SDK_IMPROVEMENT_REPORT.md*
+
