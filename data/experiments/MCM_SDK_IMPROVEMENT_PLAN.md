@@ -866,11 +866,45 @@ The MCM SDK registers as an MCP server via standard client configuration. Tool d
 
 ### Registration Config (One-Time Setup)
 
+The SDK registers as **MCM-EML** to avoid conflict with the original MCM SDK.
+
+#### Command Code
+
 ```
-// Any MCP client — add to mcpServers config
 {
   "mcpServers": {
-    "mcm": {
+    "MCM-EML": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp"],
+      "cwd": "/path/to/your/project"
+    }
+  }
+}
+```
+
+#### OpenCode
+
+```
+{
+  "mcpServers": {
+    "MCM-EML": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp"],
+      "cwd": "/path/to/your/project",
+      "env": {
+        "MCM_HOME": "/path/to/your/project/.commandcode"
+      }
+    }
+  }
+}
+```
+
+#### Claude Desktop / Cursor / Generic
+
+```
+{
+  "mcpServers": {
+    "MCM-EML": {
       "command": "python",
       "args": ["-m", "mcm.mcp"],
       "cwd": "/path/to/your/project"
