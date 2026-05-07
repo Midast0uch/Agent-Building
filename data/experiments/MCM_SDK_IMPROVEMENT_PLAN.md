@@ -1559,7 +1559,16 @@ RECALL → EXPLORE → LOCATE → READ → INTEGRITY → EDIT → VERIFY
 
 ## 📍 IMPLEMENTATION RESUME POINT
 
-**Stopped after:** Wave 1.4 (mcp.py dispatch wrapper complete)
-**Next step:** Apply post-rosetta adjustment A7 (`python3` → `python` fix) then proceed to Wave 1.5 (topology.get_file_size, topology.get_function_map)
+**Stopped after:** Wave 1.10 (all protocol methods + post-rosetta adjustments A1-A3, A7)
+**Completed:**
+- Wave 1.1: `mcm/protocols/tree.py` — fluid gate EML tree (450 lines)
+- Wave 1.2-1.4: `mcm/mcp.py` — dispatch wrapper with prescriptive_next + context_health
+- Wave 1.5-1.9: `topology.py` (get_file_size, get_function_map), `events.py` (get_last_recorded_hash, get_unverified_edits, get_last_recorded_edit), `lifecycle.py` (get_last_session_summary, save/load_tree_state)
+- A7: `run_command` MCM tool with `python3` → `python` Windows translation
+- A1: `read_file` MCM tool with medium-file redirection (topology + first 50 lines)
+- A2: Re-edit path after failed verify / record_test(fail)
+- A3: record_edit prerequisite before record_test → TERMINAL
+
+**Next steps:** Wave 1.5 regression suite (24-task experiment), then Wave 2 (submit_plan + instant replay + NBL tree_stage encoding)
 **Branch:** `phase5-eml-tree` in `C:\Users\midas\mcm-sdk-phase5`
 
