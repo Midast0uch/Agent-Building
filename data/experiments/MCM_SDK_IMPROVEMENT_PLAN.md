@@ -860,14 +860,14 @@ Injection is broadcast — the agent gets topology for 50 files it may never tou
 
 ---
 
-## MCP Client Configuration
+## MCP Client Configuration — Optimized by Experiment Data
 
-The MCM SDK registers as an MCP server via standard client configuration. No plugin required — the client discovers tools through the MCP stdio protocol.
+The MCM SDK registers as an MCP server via standard client configuration. Tool descriptions follow the **prescriptive format proven in 264 experiments** (EML_VS_JSON_ANALYSIS.md): state what the tool does, when to use it, and what comes next.
 
-### Claude Desktop / Claude Code
+### Registration Config (One-Time Setup)
 
-```json
-// claude_desktop_config.json or .claude/mcp.json
+```
+// Any MCP client — add to mcpServers config
 {
   "mcpServers": {
     "mcm": {
@@ -879,44 +879,58 @@ The MCM SDK registers as an MCP server via standard client configuration. No plu
 }
 ```
 
-### Cursor
+### Tool Descriptions (Optimized from Experiment Data)
 
-```json
-// .cursor/mcp.json
-{
-  "mcpServers": {
-    "mcm": {
-      "command": "python",
-      "args": ["-m", "mcm.mcp"],
-      "cwd": "${workspaceFolder}"
-    }
-  }
-}
-```
+Each description is ~15-30 tokens. The format follows the proven prescriptive pattern: what → when → next.
 
-### OpenCode / Other Clients
+| Tool | Leaf | Description |
+|------|------|-------------|
+| `get_session` | RECALL | "Query DB for session state, recording compliance, last session summary, and tree position. Call at session start before any file operation." |
+| `navigate` | EXPLORE | "Get file topology: function map, line numbers, confidence, pheromone routes. navigate returns everything needed to locate insertion points — no need to call read_file after." |
+| `pin_search` | RECALL | "Search PiNs for decisions, patterns, and context related to a file or topic." |
+| `mcm_recall` | RECALL | "Recall specific detail from memory graph after compression. Use for recovering context." |
+| `targeted_grep` | LOCATE | "Search file for specific function/pattern. Returns matching lines with line numbers." |
+| `partial_read` | READ | "Read specific line range of a file. Use after navigate or targeted_grep to get exact context around your target." |
+| `read_file` | READ | "Read full file contents (redirected to DB-native topology for files >100 lines). Prefer navigate + partial_read for targeted context." |
+| `edit_file` | EDIT | "Make a targeted edit (old→new replacement). Call record_edit immediately after every edit." |
+| `write_file` | EDIT | "Write new file contents. Call record_edit immediately after." |
+| `run_command` | VERIFY | "🔴 ONE verify is enough. Run tests or syntax checks. Do NOT call run_command repeatedly — after verification passes, proceed to record_test." |
+| `record_edit` | RECORD | "Record a file edit in the DB. Stores file hash for integrity tracking. Call immediately after every edit_file or write_file." |
+| `record_test` | RECORD | "Record a test result. A 'pass' result marks this file's tree as complete. The task is DONE after this." |
+| `mcm_compress` | (health) | "Save state and compress context. Call when context_health shows >80%. Returns compact NBL. Use mcm_recall to recover afterward." |
+| `pin_add` | (knowledge) | "Save a decision, pattern, or knowledge fragment to the DB. Use after completing a task to persist what you learned." |
+| `pin_list` | (knowledge) | "List existing PiNs with optional type filtering." |
 
-```json
-{
-  "mcpServers": {
-    "mcm": {
-      "command": "python",
-      "args": ["-m", "mcm.mcp"],
-      "cwd": "."
-    }
-  }
-}
-```
+### Design Decisions (Backed by Experiment Data)
 
-**What the client discovers:** On startup, `mcp.py` lists all available MCM tools via the MCP `tools/list` protocol. The client sees: `get_session`, `navigate`, `pin_search`, `mcm_recall`, `targeted_grep`, `partial_read`, `record_edit`, `record_test`, `mcm_compress`, `pin_add`, `pin_list`, and (Wave 3) `submit_plan`. The agent can call any of them immediately — no injection needed.
+| Decision | Data Source | Why |
+|----------|-------------|-----|
+| `run_command` anti-loop warning | 50.6% of all calls are verification (264 experiments) | The #1 token waste is re-verification. "ONE verify is enough" halves wasted reflect cycles |
+| `navigate` says "no need to call read_file" | navigate returns function map + line numbers (Round 9) | 12.6% of calls are read_file. Replacing full reads with topology saves 25.8% tokens |
+| `record_edit` says "immediately after every edit" | Only 5.9% of calls are record_edit (264 experiments) | Recording is undersized in current behavior. "Immediately" makes it a paired action |
+| `record_test` says "task is DONE" | 39.4% failure rate from post-completion spirals | The completion signal must be explicit. "DONE" prevents re-verification |
+| `partial_read` positioned before `read_file` | 80-90% natural adoption of precision tools | Agents prefer surgical reads when available. List order guides toward efficiency |
+| `get_session` says "before any file operation" | Tree's recall leaf gates exploration | Prescriptive ordering: DB first, filesystem second |
+| No `eml_tree_call` exposed | 0% adoption across 240+ experiments | The agent never used native EML format. Individual tool calls are the proven interface |
+| Descriptions are ~15-30 tokens each | Tool responses are 73% of all tokens | Optimizing the config saves single-digit tokens; optimizing tool responses saves thousands |
 
 ---
 
-## Recording Compliance — Replacing Plugin Hooks
+## Recording Compliance — Replacing Plugin Hooks with Prescriptive Chain
 
 **The problem you flagged:** Without the OpenCode plugin's `tool.execute.after` hook that auto-called `record_edit` after every edit, will the agent consistently record its edits? Warnings are passive — what makes recording actually happen?
 
-**How the tree replaces hooks:** Not by auto-recording, but by making recording the agent's natural completion instinct.
+**What already works:** The current SDK's `mcp.py` handlers return `suggested_next` after every tool call:
+
+```
+record_edit  → suggested_next: "Run tests to verify, then call record_test(file, 'pass')"
+record_test  → suggested_next: "If task complete: pin_add() → mcm_compress()"
+pin_add      → suggested_next: "Continue with your task"
+```
+
+This chain is proven — the mcm-plugin (`mcm-plugin.ts`) calls `kyudo` at session start/compress, and the agent recalls with `mcm_recall` after compress. The tree doesn't replace this chain — it **augments it** with tree position, context health, recording compliance, and integrity warnings.
+
+**How the tree strengthens it:** Not by auto-recording, but by making recording the agent's natural completion instinct.
 
 ### The Mechanism
 
@@ -958,6 +972,44 @@ Agent learns: recording = healthy session. Skipping = degraded session.
 | Completion dependence drives recording (harness required record_edit to finish) | Tree's terminal leaf only activates after record → task stays "incomplete" |
 | Agents prefer healthy state (Round 5: context health signals reduced token waste) | Recording compliance is a visible session metric the agent wants to maintain |
 | Blocking kills behavior (Round 1: 0% completion) | Recording is never forced — it's incentivized through health visibility |
+| **Existing suggested_next chain** | Current mcp.py already chains: `record_edit → record_test → pin_add → compress`. Tree augments (doesn't replace) this proven chain with tree position + recording health. |
+
+---
+
+## mcp.py Handler Integration — Vulnerability Analysis
+
+The mcp.py rewrite is the **highest-risk implementation step** because every tool handler needs modification. A missed handler means the tree doesn't advance for that leaf.
+
+### Handler Risk Matrix
+
+| Handler | Risk | Paired Ops | What Could Go Wrong |
+|---------|:---:|:---:|---|
+| `get_session` | 🔴 High | `tree.build_recall_context()` | Redesign: tree state + NBL + recording_compliance. Old broadcast format must be replaced. Wrong format = agent misses tree position. |
+| `navigate` | 🟡 Medium | `tree.validate_operation()` | Already well-structured. Existing `suggested_next` already guides to edit. Tree adds `explore ✓` position. |
+| `record_edit` | 🔴 High | `validate_operation()` + **`mark_recorded()`** | **Paired operation**: must call mark_recorded() to update integrity hash. Missing it = perpetual "unrecorded changes" warning. |
+| `record_test` | 🔴 High | `validate_operation()` + **`mark_terminal()`** | **Paired operation**: must call mark_terminal() on pass. Missing it = tree never completes = agent keeps working on done task. |
+| `edit_file` | 🟡 Medium | `validate_edit()` (integrity) | Hash comparison. Windows encoding bugs (CRLF, UTF-8) can cause false mismatches. |
+| `run_command` | 🟢 Low | `validate_operation()` | Anti-loop warning in prescriptive_next. Straightforward. |
+| `pin_add/search/list` | 🟢 Low | `validate_operation()` (recall) | Non-tree operations mostly. Returns allowed=True with position unchanged. |
+| `targeted_grep/partial_read/read_file` | 🟢 Low | `validate_operation()` | Straightforward. Tree advances through explore/locate/read leaves. |
+| `mcm_compress` | 🟡 Medium | Checkpoint save | Non-tree operation. Context health updated. Must not block mid-task. |
+| `mcm_recall` | 🟢 Low | `validate_operation()` (re-visit) | Re-visit recall leaf. Tree position unchanged. |
+| `write_file` | 🟡 Medium | Same as edit_file | Existing handler uses record_create for new files. Tree treats as EDIT leaf. |
+
+### Shared Risks (All Handlers)
+
+| Risk | Impact | Mitigation |
+|------|--------|------------|
+| **Response format inconsistency** | Some handlers prepend prescriptive_next, some don't → agent gets inconsistent guidance | Single `_format_response()` helper used by every handler |
+| **Exception swallowing** | Tree validation raises exception → caught too broadly → agent never sees error → silent degradation | Redirect: exceptions caught, tree degrades gracefully, error logged |
+| **Tree state desync** | Handler calls validate_operation but response fails → tree advanced in memory, agent didn't see result | Transactional: advance tree only after response succeeds |
+| **Missing the paired call** | record_edit missing mark_recorded() or record_test missing mark_terminal() → integrity/tree broken silently | Code review checklist. Wave 1.5 regression suite catches both |
+
+### Why mcp.py Is the Weakest Link — 83% Confidence
+
+Not because any individual handler is hard — each is 10-20 lines. It's the **combinatorial risk** of 12 handlers × 4-5 components (tree, events, topology, lifecycle, store) = **50+ integration points**. One missed `mark_recorded()` silently breaks integrity for an entire session.
+
+**Silver lining:** Redirect philosophy means nothing blocks. A broken handler degrades guidance but doesn't halt progress. Wave 1.5 catches regressions across all 24 tasks.
 
 ### What `get_session()` Returns for Recording Health
 
@@ -1090,7 +1142,7 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 | `protocols/knowledge.py` | + relevance scoring, + make `search_memory()` primary |
 | `protocols/nbl.py` | + tree state flags in NBL vector (position 34, GAP-20) |
 | `protocols/topology.py` | + `get_file_size()`, + `get_function_map()` (GAP-3) |
-| `mcp.py` | + tree validation in every handler (never blocks, GAP-5), + `prescriptive_next` as first text in every response, + `context_health` in every response, + `recording_compliance` in get_session() |
+| `mcp.py` | + tree validation in every handler (never blocks, GAP-5), + tree's `prescriptive_next` prepended as first text in every response, + `context_health` in every response, + `recording_compliance` in get_session(). **Preserves existing suggested_next chain** (`record_edit → record_test → pin_add → compress`) — tree augments, doesn't replace. |
 
 ---
 
