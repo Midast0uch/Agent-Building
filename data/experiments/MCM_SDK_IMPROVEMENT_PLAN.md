@@ -3,7 +3,7 @@
 ## Strategic Goals
 
 1. **Pure MCP Protocol** — Works with any MCP client (Cursor, Claude Code, OpenCode, OpenClaw, Hermes). No client-specific plugin required.
-2. **EML Tree as Enforcement** — The tree moves from observational ("this is what happened") to prescriptive ("this is what must happen next"). Every tool call validates against tree state.
+2. **EML Tree as Architectural Backbone** — The tree moves from observational ("this is what happened") to prescriptive ("this is what the tree recommends next"). Every tool call validates against tree state. The tree never blocks — it redirects through information asymmetry and prescriptive guidance.
 3. **Platform-Agnostic** — All Python, no compiled .so/.pyd. Pip-installable everywhere.
 4. **Lightweight** — Eliminate redundancy. One new module (`protocols/tree.py`) carries all enforcement logic.
 5. **Agent-Controlled Pruning** — Agent decides when to compress. SDK signals context health in every response.
@@ -27,7 +27,7 @@ Any MCP client (Cursor, Claude, OpenCode, OpenClaw, Hermes, etc.)
       ↓
 mcp.py (MCP stdio server)
       ↓
-protocols/tree.py            ← ENFORCEMENT: validates every tool call
+protocols/tree.py            ← FLUID GATE: validates every tool call, redirects never blocks
       ↓
 MCMClient → CacheLayer → CoordinateStore → SQLite
       ↓
@@ -49,7 +49,7 @@ The 71 experiments proved that the agent needs three things to work efficiently:
 2. **Know where it is now** (tree position, what leaf is active, what comes next)
 3. **Know what's changed** (file hash integrity, unrecorded edits, stale context)
 
-The current SDK provides tools for these but doesn't ENFORCE them. The agent can skip `get_session`, ignore unrecorded edits, and bypass DB search entirely. The tree protocol closes these gaps architecturally.
+The current SDK provides tools for these but doesn't GUIDE the agent toward them. The agent can skip `get_session`, ignore unrecorded edits, and bypass DB search entirely. The tree protocol surfaces this state in every response — the agent sees what it's missing and naturally follows the richer path. Enrichment > enforcement.
 
 ### Tree Structure (Prescriptive)
 
@@ -57,10 +57,10 @@ The current SDK provides tools for these but doesn't ENFORCE them. The agent can
                     ┌─ START ─┐
                     │          │
                     ▼          │
-              ┌─ recall ──┐   │  ← MANDATORY: query DB first
+              ┌─ recall ──┐   │  ← MANDATORY: query DB first (session-scoped, GAP-6)
               │           │   │     loads session history, pins, topology
-              ▼           │   │     BLOCKS explore until visited
-         ┌─ explore ─┐    │   │     (if recall skipped: redirected, not blocked)
+              ▼           │   │     warns if skipped, never blocks (GAP-5)
+         ┌─ explore ─┐    │   │
          │           │    │   │
          ▼           │    │   │
     ┌─ locate ─┐     │    │   │  ← optional: targeted_grep for function
@@ -70,9 +70,9 @@ The current SDK provides tools for these but doesn't ENFORCE them. The agent can
                      │    │   │
          ┌───────────┘    │   │
          ▼                │   │
-    ┌─ integrity ──┐      │   │  ← MANDATORY: file hash check
-    │              │      │   │     if changed with no record_edit → blocked
-    ▼              │      │   │     BLOCKS edit until hash is clean
+    ┌─ integrity ──┐      │   │  ← MANDATORY: file hash check (implicit, GAP-1)
+    │              │      │   │     auto-visited by edit handler
+    ▼              │      │   │     warns on hash mismatch, never blocks (GAP-5)
   edit ────────────┘      │   │
          │                │   │
          ▼                │   │
@@ -80,54 +80,48 @@ The current SDK provides tools for these but doesn't ENFORCE them. The agent can
          │                │   │
          ▼                │   │
     ┌─ record ──┐        │   │  ← MANDATORY: record_edit + record_test
-    │           │        │   │     BLOCKS completion until visited
+    │           │        │   │     warns if skipped, never blocks (GAP-5)
     ▼           │        │   │
- TERMINAL ──────┘        │   │  ← tree locks, signals post-completion
+ TERMINAL ──────┘        │   │  ← tree signals completion in prescriptive_next
                          │   │
                          └───┘
+Re-visits to any completed leaf are always allowed (GAP-2, GAP-9).
+The tree guides through prescriptive_next, not access control.
 ```
 
 ### Leaf Types
 
-| Leaf | Stage | Mandatory | What It Does | Blocked Until |
+| Leaf | Stage | Mandatory | What It Does | Warns If Skipped |
 |------|-------|:---:|------|------|
-| `recall` | think | ✅ | Queries DB: session history, pins, topology, last session summary | — (first leaf) |
-| `explore` | think | — | navigate() to understand file structure | recall visited |
-| `locate` | think | — | targeted_grep for specific function/pattern | explore visited |
-| `read` | think | — | partial_read or read_file | locate or explore visited |
-| `integrity` | act | ✅ | File hash comparison. Flags unrecorded changes. | read visited |
-| `edit` | act | — | Make changes to the file | integrity passed |
-| `verify` | reflect | — | Run tests, compile checks | edit visited |
-| `record` | reflect | ✅ | record_edit + record_test. Marks tree complete. | verify visited |
+| `recall` | think | ✅ | Queries DB: session history, pins, topology, last session summary. Session-scoped — one recall completes for all file trees (GAP-6). | — (first leaf) |
+| `explore` | think | — | navigate() to understand file structure | "⚠ recall not yet visited. Proceeding without history." |
+| `locate` | think | — | targeted_grep for specific function/pattern | — (optional) |
+| `read` | think | — | partial_read or read_file | — (optional) |
+| `integrity` | act | ✅ | File hash comparison. Auto-visited by edit handler (GAP-1). No explicit tool needed. | "⚠ integrity check pending. validate_edit() runs before edit." |
+| `edit` | act | — | Make changes to the file | "⚠ read not yet completed. Read the file before editing." |
+| `verify` | reflect | — | Run tests, compile checks | — (optional) |
+| `record` | reflect | ✅ | record_edit + record_test. Marks tree complete. | "⚠ record not yet called. Task may appear incomplete in DB." |
 
-### Task-Type Tree Variants
+**Key change (GAP-5):** The "Blocked Until" column is now "Warns If Skipped." The tree never blocks. All operations proceed — mandatory prereqs produce prescriptive warnings, not access denials.
 
-The tree structure adapts to task type. These paths are PROVEN by 9 rounds of experiments:
+### Task-Type: Observed, Not Declared (GAP-7)
 
-**function_add_small** (<50 lines):
+**GAP-7 Resolution:** Task type is **output**, not input. The tree does not require a `task_type` parameter — it observes behavior through `_tool_to_leaf()` and adapts. The agent's tool calls ARE the behavior signal.
+
+**All trees use the same generic sequence (GAP-2):**
 ```
-recall → explore → read → integrity → edit → verify → record → TERMINAL
-```
-
-**function_add_large** (>300 lines):
-```
-recall → explore → locate → read → integrity → edit → verify×2 → record → TERMINAL
+recall → explore → locate → read → integrity → edit → verify → record → TERMINAL
 ```
 
-**refactor:**
-```
-recall → explore → locate → read×2 → integrity → edit → verify×3 → record → TERMINAL
-```
+No duplicate leaves. No hardcoded verify×2 or verify×3 patterns — those were **observed averages**, not requirements. The experiment data showed variability: some bug_fixes needed 1 verify, some needed 4. The tree adapts through content, not structure.
 
-**bug_fix:**
-```
-recall → explore → locate → read → integrity → edit → verify×3 → record → TERMINAL
-```
+**How the tree adapts:**
+1. **Visit counts track behavior** — agent verified 3 times? That's the real path, recorded for pheromone routes
+2. **Prescriptive content varies** — a bug_fix VERIFY prescriptive says "run tests, check for regressions" while a function_add_small says "quick compile check" (GAP-8 adaptive prescriptives)
+3. **Loop detection** — 3+ re-visits to same leaf triggers: "Already verified 3×. Consider: is another verify necessary?" (GAP-9)
+4. **Recorded path becomes task type** — the actual leaf traversal is stored and used for instant replay
 
-**repeated_task** (previously solved):
-```
-recall → [suggested_plan from DB] → integrity → edit → verify → record → TERMINAL
-```
+**Instant replay (GAP-14):** Repeated tasks are NOT a tree variant. When a previous session's recorded path matches the current task, Wave 3's instant replay (Lever 3) loads that path as a `suggested_plan`. The agent confirms or adapts. The mechanism is different from the tree's leaf validation.
 
 ---
 
@@ -135,10 +129,16 @@ recall → [suggested_plan from DB] → integrity → edit → verify → record
 
 ```python
 """
-MCM Protocol — EML Tree (Prescriptive)
+MCM Protocol — EML Tree (Fluid Gate)
 
-The tree enforces correct ordering of operations.
-Every MCP tool call validates against tree state.
+The tree guides correct ordering of operations through prescriptive signals,
+never blocking. Every MCP tool call validates against tree state and receives
+prescriptive_next guidance. Enforcement is via information asymmetry —
+the agent gets richer context when following the tree, not halted when it doesn't.
+
+Key design decision (GAP-5 resolution): Redirect, never block.
+The tree always returns allowed=True. Mandatory prereqs produce warnings,
+not blocks. Round 1 proved blocking kills completion (0%).
 The tree IS the plan, the checkpoint, and the audit trail.
 """
 
@@ -153,7 +153,7 @@ class LeafType(Enum):
     EXPLORE = "explore"
     LOCATE = "locate"
     READ = "read"
-    INTEGRITY = "integrity"
+    INTEGRITY = "integrity"   # Auto-visited by validate_edit(); no explicit tool
     EDIT = "edit"
     VERIFY = "verify"
     RECORD = "record"
@@ -166,12 +166,24 @@ class Stage(Enum):
     REFLECT = "reflect"
 
 
-MANDATORY_LEAVES = {LeafType.RECALL, LeafType.INTEGRITY, LeafType.RECORD}
+# Generic sequence — all trees use the same leaves (GAP-7: no task_type variants)
+# Task type is OUTPUT (observed behavior), not INPUT (pre-declaration)
+GENERIC_SEQUENCE = [
+    LeafType.RECALL,
+    LeafType.EXPLORE,
+    LeafType.LOCATE,
+    LeafType.READ,
+    LeafType.INTEGRITY,   # Implicit — visited by validate_edit(), not by a tool
+    LeafType.EDIT,
+    LeafType.VERIFY,
+    LeafType.RECORD,
+]
 
 
 @dataclass
 class TreePosition:
     """Current position in the EML tree."""
+    session_id: str                          # GAP-6: links trees to a session
     current_leaf: LeafType
     completed: List[LeafType]
     remaining: List[LeafType]
@@ -180,67 +192,65 @@ class TreePosition:
     file_hash: Optional[str] = None
     hash_verified_at: Optional[float] = None
     unrecorded_changes: bool = False
-    context_health: float = 0.0  # 0.0-1.0, 1.0 = full
-    turns_since_compress: int = 0
+    visit_counts: Dict[str, int] = field(default_factory=dict)  # GAP-7: behavior observation
 
 
 @dataclass 
 class TreeValidation:
-    """Result of validating an operation against tree state."""
-    allowed: bool
+    """Result of validating an operation against tree state.
+
+    GAP-5: allowed is ALWAYS True. Blocking kills completion (Round 1: 0%).
+    Enforcement is prescriptive, not access control.
+    """
+    allowed: bool  # Always True — redirect, never block
     reason: str = ""
-    requires_leaf: Optional[LeafType] = None
     prescriptive_next: str = ""
     context_warning: Optional[str] = None
+    context_health: float = 0.0
 
 
 class EMLTreeProtocol:
-    """Prescriptive EML tree — enforces correct operation ordering."""
+    """Fluid EML tree — guides correct operation ordering through prescriptive signals.
 
-    def __init__(self, store, topology_protocol, knowledge_protocol, events_protocol):
+    Enforcement mechanism (GAP-5): information asymmetry, not access control.
+    The agent follows the tree because it provides richer context at each step,
+    not because it's forced to. Skipping mandatory leaves degrades context quality,
+    not halts progress.
+    """
+
+    def __init__(self, store, topology_protocol, knowledge_protocol, events_protocol, lifecycle_protocol):
         self.store = store
         self.topology = topology_protocol
         self.knowledge = knowledge_protocol
         self.events = events_protocol
+        self.lifecycle = lifecycle_protocol                        # GAP-10: tree persistence
         self._active_trees: Dict[str, TreePosition] = {}
+        self._session_turns_since_compress: int = 0                # GAP-11: session-level health
+        self._session_context_health: float = 0.0
 
     # ── Tree Lifecycle ──────────────────────────────────────────────────
 
-    def init_tree(self, file_path: str, task_type: str = "function_add_medium") -> TreePosition:
+    def init_tree(self, file_path: str, session_id: str = "") -> TreePosition:
         """Create a new tree for a task.
-        
-        Task type determines leaf sequence:
-        - function_add_small:  recall→explore→read→integrity→edit→verify→record
-        - function_add_medium: recall→explore→locate→read→integrity→edit→verify→record
-        - function_add_large:  recall→explore→locate→read→integrity→edit→verify×2→record
-        - refactor:            recall→explore→locate→read×2→integrity→edit→verify×3→record
-        - bug_fix:             recall→explore→locate→read→integrity→edit→verify×3→record
-        """
-        sequences = {
-            "function_add_small": [
-                LeafType.RECALL, LeafType.EXPLORE, LeafType.READ,
-                LeafType.INTEGRITY, LeafType.EDIT, LeafType.VERIFY, LeafType.RECORD
-            ],
-            "function_add_medium": [
-                LeafType.RECALL, LeafType.EXPLORE, LeafType.LOCATE, LeafType.READ,
-                LeafType.INTEGRITY, LeafType.EDIT, LeafType.VERIFY, LeafType.RECORD
-            ],
-            "function_add_large": [
-                LeafType.RECALL, LeafType.EXPLORE, LeafType.LOCATE, LeafType.READ,
-                LeafType.INTEGRITY, LeafType.EDIT, LeafType.VERIFY, LeafType.VERIFY, LeafType.RECORD
-            ],
-            "refactor": [
-                LeafType.RECALL, LeafType.EXPLORE, LeafType.LOCATE, LeafType.READ, LeafType.READ,
-                LeafType.INTEGRITY, LeafType.EDIT, LeafType.VERIFY, LeafType.VERIFY, LeafType.VERIFY, LeafType.RECORD
-            ],
-            "bug_fix": [
-                LeafType.RECALL, LeafType.EXPLORE, LeafType.LOCATE, LeafType.READ,
-                LeafType.INTEGRITY, LeafType.EDIT, LeafType.VERIFY, LeafType.VERIFY, LeafType.VERIFY, LeafType.RECORD
-            ],
-        }
 
-        leaves = sequences.get(task_type, sequences["function_add_medium"])
+        GAP-7: All trees use the same generic sequence. No task_type parameter.
+        The tree observes behavior via _tool_to_leaf() and adapts prescriptive_next
+        based on what the agent actually does. Task type is output, not input.
+
+        GAP-10: On cold start, tries to load persisted tree state from lifecycle.
+        Falls back to fresh tree if no saved state exists.
+        """
+        # Try loading persisted state first (GAP-10)
+        if session_id and self.lifecycle:
+            state = self.lifecycle.load_tree_state(session_id, file_path)
+            if state:
+                tree = self._deserialize_tree(state)
+                self._active_trees[file_path] = tree
+                return tree
+
+        leaves = list(GENERIC_SEQUENCE)
         tree = TreePosition(
+            session_id=session_id,
             current_leaf=leaves[0],
             completed=[],
             remaining=leaves,
@@ -254,17 +264,30 @@ class EMLTreeProtocol:
         """Get active tree for a file."""
         return self._active_trees.get(file_path)
 
+    # ── Session-Scoped Recall (GAP-6) ───────────────────────────────────
+
+    def _mark_session_recall_complete(self, session_id: str):
+        """When recall leaf completes, mark it done for ALL trees in this session.
+
+        GAP-6: Recall is session-scoped. The agent calls get_session() once.
+        All file trees in the same session share recall completion.
+        Each file tree independently runs explore→locate→read→integrity→edit→verify→record.
+        """
+        for tree in self._active_trees.values():
+            if tree.session_id == session_id and LeafType.RECALL not in tree.completed:
+                tree.completed.append(LeafType.RECALL)
+
     # ── Operation Validation ────────────────────────────────────────────
 
     def validate_operation(self, tool_name: str, file_path: str,
                            args: dict = None) -> TreeValidation:
-        """Validate that this operation is allowed at current tree position.
-        
+        """Validate operation against tree state. NEVER BLOCKS (GAP-5).
+
         Core contract:
-        - recall REQUIRED before explore (DB-first enforcement)
-        - integrity REQUIRED before edit (file hash enforcement)
-        - record REQUIRED before terminal (completion enforcement)
-        - Mandatory leaves can be skipped but warn heavily
+        - All operations proceed — allowed is always True
+        - Mandatory prereqs produce warnings, not blocks
+        - prescriptive_next always tells the agent what the tree recommends next
+        - context_warning carries enforcement signal when prereqs aren't met
         """
         tree = self._active_trees.get(file_path)
         if not tree:
@@ -272,68 +295,100 @@ class EMLTreeProtocol:
             return TreeValidation(
                 allowed=True,
                 reason="Tree initialized",
-                prescriptive_next="Call get_session() first. Search DB before code."
+                prescriptive_next="Call get_session() first. Search DB before code.",
+                context_health=self._session_context_health
             )
 
         # Map tool to leaf type
         leaf = self._tool_to_leaf(tool_name)
         if not leaf:
-            return TreeValidation(allowed=True, reason="Non-tree operation")
-
-        # Check mandatory prerequisites
-        missing = self._check_mandatory_prereqs(tree, leaf)
-        if missing:
             return TreeValidation(
-                allowed=False,
-                reason=f"Mandatory leaf '{missing.value}' not yet visited",
-                requires_leaf=missing,
-                prescriptive_next=self._prescriptive_for_leaf(missing, tree)
+                allowed=True,
+                reason="Non-tree operation",
+                context_health=self._session_context_health
             )
 
-        # Advance tree
-        tree.current_leaf = leaf
+        # Check mandatory prerequisites — produces warnings, not blocks (GAP-5)
+        warning = self._check_mandatory_prereqs(tree, leaf)
+        prescriptive_next = ""
+
+        # Track visit for behavior observation (GAP-7)
+        key = leaf.value
+        tree.visit_counts[key] = tree.visit_counts.get(key, 0) + 1
+
+        # Handle re-visit vs advance
         if leaf not in tree.completed:
+            # First visit — advance tree
             tree.completed.append(leaf)
             tree.remaining = [l for l in tree.remaining if l != leaf]
 
-        # Update stage
+            # Session-scoped recall (GAP-6)
+            if leaf == LeafType.RECALL and tree.session_id:
+                self._mark_session_recall_complete(tree.session_id)
+
+        # Update current leaf position
+        tree.current_leaf = leaf
         tree.stage = self._leaf_stage(leaf)
 
         # Build prescriptive next step
         next_leaf = tree.remaining[0] if tree.remaining else None
-        prescriptive = self._prescriptive_for_leaf(next_leaf, tree) if next_leaf else "🌲 Tree COMPLETE"
+        if next_leaf:
+            prescriptive_next = self._prescriptive_for_leaf(next_leaf, tree)
+        else:
+            prescriptive_next = "🌲 Tree COMPLETE"
 
-        # Context health check
-        context_warning = self._context_health_warning(tree)
+        # Combine prereq warnings with prescriptive
+        if warning:
+            prescriptive_next = warning + " " + prescriptive_next
 
         return TreeValidation(
             allowed=True,
-            prescriptive_next=prescriptive,
-            context_warning=context_warning
+            prescriptive_next=prescriptive_next,
+            context_warning=warning,
+            context_health=self._session_context_health
         )
 
     def validate_edit(self, file_path: str) -> TreeValidation:
-        """Pre-edit integrity check — hash comparison."""
+        """Pre-edit integrity check — hash comparison. Never blocks (GAP-1 + GAP-5).
+
+        GAP-1: This method IS the integrity leaf. It performs the hash check AND
+        marks LeafType.INTEGRITY as completed. No separate integrity tool needed.
+
+        GAP-5: Always returns allowed=True. Hash mismatch produces a warning
+        in prescriptive_next, not a block. The agent proceeds with the edit
+        and is guided to call record_edit afterwards.
+        """
         tree = self._active_trees.get(file_path)
         if not tree:
-            return TreeValidation(allowed=True)
-
-        current_hash = self._file_hash(file_path)
-        last_recorded_hash = self._get_last_recorded_hash(file_path)
-
-        if last_recorded_hash and current_hash != last_recorded_hash:
-            # File has changed without record_edit
-            tree.unrecorded_changes = True
             return TreeValidation(
-                allowed=False,
-                reason=f"UNRECORDED CHANGES in {file_path}. Hash mismatch since last record_edit.",
-                prescriptive_next=f"Call record_edit('{file_path}') first, OR if intentional: edit_file({file_path}) to proceed."
+                allowed=True,
+                context_health=self._session_context_health
             )
 
-        # Store baseline hash
-        tree.file_hash = current_hash
-        tree.hash_verified_at = time.time()
-        return TreeValidation(allowed=True)
+        current_hash = self._file_hash(file_path)
+        last_recorded_hash = self.events.get_last_recorded_hash(file_path)  # GAP-4: events, not store
+
+        warning = ""
+        if last_recorded_hash and current_hash != last_recorded_hash:
+            tree.unrecorded_changes = True
+            warning = (
+                f"⚠ UNRECORDED CHANGES in {file_path}. Hash mismatch since last record_edit. "
+                f"Proceeding, but call record_edit('{file_path}') immediately after this edit."
+            )
+        else:
+            # Hash is clean — mark integrity as visited (GAP-1)
+            if LeafType.INTEGRITY not in tree.completed:
+                tree.completed.append(LeafType.INTEGRITY)
+                tree.remaining = [l for l in tree.remaining if l != LeafType.INTEGRITY]
+            tree.file_hash = current_hash
+            tree.hash_verified_at = time.time()
+
+        return TreeValidation(
+            allowed=True,
+            prescriptive_next=warning or f"integrity ✓. Edit {file_path}.",
+            context_warning=warning or None,
+            context_health=self._session_context_health
+        )
 
     def mark_recorded(self, file_path: str):
         """After record_edit — update hash baseline."""
@@ -341,6 +396,9 @@ class EMLTreeProtocol:
         if tree:
             tree.file_hash = self._file_hash(file_path)
             tree.unrecorded_changes = False
+        # Persist after leaf advance (GAP-10)
+        if tree and tree.session_id and self.lifecycle:
+            self.lifecycle.save_tree_state(tree.session_id, file_path, self._serialize_tree(tree))
 
     def mark_terminal(self, file_path: str):
         """Mark tree as complete."""
@@ -361,32 +419,41 @@ class EMLTreeProtocol:
     def build_recall_context(self, file_path: str) -> dict:
         """Build the recall leaf context — everything the agent needs from DB before touching code.
 
-        This IS the DB-first enforcement. Returns:
+        Returns targeted, file-specific context. Replaces the broadcast model with
+        "gate, don't dump" — the agent declares its target, the DB returns only
+        that file's context.
+
+        Returns:
         - session_history: last session edits, test results, active files
+          (from lifecycle.get_last_session_summary() — GAP-3: new method)
         - related_pins: decisions, fragments, patterns matching this file
         - topology: file primitive, confidence, edit count
+        - function_map: def/class line numbers for surgical reads
+          (from topology.get_function_map() — GAP-3: new method)
         - pheromone_routes: successful paths for this task type
         - unrecorded_edits: files edited but not recorded
+          (from events.get_unverified_edits() — GAP-3: new method)
         """
         topo = self.topology.classify(file_path) or {}
         pins = self.knowledge.search_pins(file_path, limit=5)
         events = self.events.get_file_history(file_path, limit=10)
 
-        # Session history — what happened last time
-        last_session = self.store.get_last_session_summary()
+        # Session history — from lifecycle, not store (GAP-3 method placement)
+        last_session = self.lifecycle.get_last_session_summary() if self.lifecycle else {}
 
-        # Unrecorded edits
-        unrecorded = self.store.get_unverified_edits()
+        # Unrecorded edits — from events, not store (GAP-3 method placement)
+        unrecorded = self.events.get_unverified_edits() if self.events else []
 
-        # Function map for surgical reads
-        fn_map = self.topology.get_function_map(file_path)
+        # Function map for surgical reads (GAP-3: new topology method)
+        fn_map = self.topology.get_function_map(file_path) if self.topology else {}
+        file_size = self.topology.get_file_size(file_path) if self.topology else self._file_size(file_path)
 
         return {
             "file": file_path,
             "stage": "recall",
             "topology": topo,
             "function_map": fn_map,
-            "file_size": topo.get("line_count", self._file_size(file_path)),
+            "file_size": topo.get("line_count", file_size),
             "related_pins": pins,
             "recent_events": events[:5],
             "last_session": last_session,
@@ -394,24 +461,24 @@ class EMLTreeProtocol:
             "prescriptive_next": "recall ✓. Next: navigate() to explore file structure."
         }
 
-    # ── Context Health ──────────────────────────────────────────────────
+    # ── Context Health (Session-Level — GAP-11) ─────────────────────────
 
-    def increment_turn(self, file_path: str):
-        """Track turns for context health monitoring."""
-        tree = self._active_trees.get(file_path)
-        if tree:
-            tree.turns_since_compress += 1
-            tree.context_health = min(1.0, tree.turns_since_compress / 15)
+    def increment_turn(self):
+        """Track turns at session level (GAP-11). Context window is shared across all operations."""
+        self._session_turns_since_compress += 1
+        self._session_context_health = min(1.0, self._session_turns_since_compress / 15)
 
-    def _context_health_warning(self, tree: TreePosition) -> Optional[str]:
-        """Generate context health warning if approaching full."""
-        if tree.context_health > 0.70:
-            return f"⚠ Context: {int(tree.context_health*100)}% full. Consider mcm_compress() soon."
+    def _context_health_warning(self) -> Optional[str]:
+        """Generate context health warning if approaching full (GAP-11: session-level)."""
+        if self._session_context_health > 0.70:
+            pct = int(self._session_context_health * 100)
+            return f"⚠ Context: {pct}% full. Consider mcm_compress() soon."
         return None
 
     # ── Internal Helpers ────────────────────────────────────────────────
 
     def _tool_to_leaf(self, tool_name: str) -> Optional[LeafType]:
+        """Map MCP tool to leaf type. No INTEGRITY tool — integrity is auto-visited by validate_edit() (GAP-1)."""
         mapping = {
             "get_session": LeafType.RECALL,
             "pin_search": LeafType.RECALL,
@@ -443,30 +510,92 @@ class EMLTreeProtocol:
         }
         return stages.get(leaf, Stage.THINK)
 
-    def _check_mandatory_prereqs(self, tree: TreePosition, leaf: LeafType) -> Optional[LeafType]:
-        """Check if mandatory prerequisites for this leaf are met."""
-        if leaf in (LeafType.EXPLORE, LeafType.LOCATE, LeafType.READ):
-            if LeafType.RECALL not in tree.completed:
-                return LeafType.RECALL
+    def _check_mandatory_prereqs(self, tree: TreePosition, leaf: LeafType) -> Optional[str]:
+        """Check if mandatory prerequisites are met. Returns warning string, NOT a block (GAP-5).
+
+        GAP-5: Never returns a leaf type to block on. Returns a user-visible warning
+        that gets prepended to prescriptive_next. The operation ALWAYS proceeds.
+
+        GAP-16: Degraded mode — if a prereq can't complete (DB down, network issue),
+        the warning informs but operations continue.
+        """
+        if leaf == LeafType.EXPLORE and LeafType.RECALL not in tree.completed:
+            return "⚠ recall not yet visited. Call get_session() for DB context. Proceeding without history — risk of stale context."
         if leaf == LeafType.EDIT:
-            if LeafType.INTEGRITY not in tree.completed:
-                return LeafType.INTEGRITY
+            warnings = []
             if LeafType.READ not in tree.completed:
-                return LeafType.READ
+                warnings.append("⚠ read not yet completed. Read the file before editing.")
+            if LeafType.INTEGRITY not in tree.completed:
+                # Integrity is auto-visited by validate_edit() — this should rarely trigger
+                warnings.append("⚠ integrity check pending. validate_edit() will run before edit.")
+            return " ".join(warnings) if warnings else None
         return None
 
     def _prescriptive_for_leaf(self, leaf: LeafType, tree: TreePosition) -> str:
-        prescriptives = {
+        """Adaptive prescriptive — varies based on context (GAP-8).
+
+        GAP-8: Absorbs reasoning.py's adaptive capabilities. Prescriptives adapt
+        based on context health, visit counts, integrity warnings, and behavior patterns.
+        """
+        base = {
             LeafType.RECALL: "EML: recall. Query DB first: get_session(), pin_search(), then navigate().",
             LeafType.EXPLORE: "EML: explore. navigate() to check topology and function map.",
             LeafType.LOCATE: "EML: locate. targeted_grep for the function name.",
             LeafType.READ: f"EML: read. partial_read({tree.file_path}, start, end) for the insertion point.",
-            LeafType.INTEGRITY: f"EML: integrity. File hash check before edit.",
+            LeafType.INTEGRITY: "EML: integrity. File hash check. Proceed with edit if hash is clean.",
             LeafType.EDIT: f"EML: edit. Make changes, then record_edit({tree.file_path}) immediately.",
-            LeafType.VERIFY: "EML: verify. run_command to test. Do NOT re-verify after success.",
+            LeafType.VERIFY: "EML: verify. run_command to test.",
             LeafType.RECORD: "EML: record. record_edit() → record_test(). Then task is complete.",
+        }.get(leaf, "")
+
+        # Adaptive layer (GAP-8 + GAP-9 loop detection)
+        if self._session_context_health > 0.85:
+            base += " ⚠ Context near full. Complete current leaf, then mcm_compress()."
+
+        verify_count = tree.visit_counts.get("verify", 0)
+        if leaf == LeafType.VERIFY and verify_count > 1:
+            base += f" Already verified {verify_count}x. Consider: is another verify necessary?"
+
+        edit_count = tree.visit_counts.get("edit", 0)
+        if leaf == LeafType.EDIT and edit_count > 2:
+            base += " Multiple edits detected. Consider: are all changes correct?"
+
+        if tree.unrecorded_changes:
+            base += f" ⚠ Unrecorded changes. Call record_edit('{tree.file_path}') to sync."
+
+        return base
+
+    # ── Persistence (GAP-10) ────────────────────────────────────────────
+
+    def _serialize_tree(self, tree: TreePosition) -> dict:
+        """Serialize tree state for lifecycle persistence."""
+        return {
+            "session_id": tree.session_id,
+            "file_path": tree.file_path,
+            "current_leaf": tree.current_leaf.value,
+            "completed": [l.value for l in tree.completed],
+            "remaining": [l.value for l in tree.remaining],
+            "stage": tree.stage.value,
+            "file_hash": tree.file_hash,
+            "hash_verified_at": tree.hash_verified_at,
+            "unrecorded_changes": tree.unrecorded_changes,
+            "visit_counts": tree.visit_counts,
         }
-        return prescriptives.get(leaf, "")
+
+    def _deserialize_tree(self, state: dict) -> TreePosition:
+        """Restore tree from persisted state."""
+        return TreePosition(
+            session_id=state["session_id"],
+            current_leaf=LeafType(state["current_leaf"]),
+            completed=[LeafType(l) for l in state["completed"]],
+            remaining=[LeafType(l) for l in state["remaining"]],
+            stage=Stage(state["stage"]),
+            file_path=state["file_path"],
+            file_hash=state.get("file_hash"),
+            hash_verified_at=state.get("hash_verified_at"),
+            unrecorded_changes=state.get("unrecorded_changes", False),
+            visit_counts=state.get("visit_counts", {}),
+        )
 
     def _file_hash(self, file_path: str) -> str:
         try:
@@ -481,64 +610,68 @@ class EMLTreeProtocol:
                 return len(f.readlines())
         except Exception:
             return 0
-
-    def _get_last_recorded_hash(self, file_path: str) -> Optional[str]:
-        """Get file hash from last record_edit event."""
-        with self.store._conn() as conn:
-            row = conn.execute(
-                "SELECT detail FROM code_events WHERE file_path = ? AND event_type = 'file_edit' "
-                "ORDER BY created_at DESC LIMIT 1",
-                (file_path,),
-            ).fetchone()
-            if row and row["detail"]:
-                try:
-                    detail = json.loads(row["detail"])
-                    return detail.get("file_hash")
-                except Exception:
-                    pass
-            return None
 ```
 
 ---
 
-## How the Tree Enforces Everything We Discussed
+## How the Tree Guides (Redirects, Never Blocks)
 
-### 1. File Hash Integrity (No Silent Edit Drift)
+**Core philosophy (GAP-5):** The tree enforces through **information asymmetry**, not access control. An agent that skips recall doesn't get blocked — it just doesn't get the useful context (session history, related pins, function map). An agent that skips integrity doesn't get blocked — it just accumulates hash mismatch warnings. The natural consequence of skipping mandatory leaves is degraded context quality, not halted progress.
+
+This is what worked in the experiments: the agent follows the tree because the tree provides value at each step, not because it's forced to. Round 1 proved blocking kills completion (0%).
+
+### 1. File Hash Integrity (No Silent Edit Drift) — GAP-1
 
 ```
 Before edit: tree.validate_edit(file_path)
-  → compares current file hash vs last recorded hash
-  → if mismatch: BLOCKS with "UNRECORDED CHANGES. record_edit() first."
+  → compares current file hash vs last recorded hash (from events.get_last_recorded_hash())
+  → if mismatch: allowed=True, prescriptive_next warns:
+    "⚠ UNRECORDED CHANGES in auth.py. Hash mismatch since last record_edit.
+     Proceeding, but call record_edit('auth.py') immediately after this edit."
+  → if clean: marks LeafType.INTEGRITY as completed, edit proceeds silently
   
 After edit: tree.mark_recorded(file_path)
   → stores new baseline hash
+  → persists tree state via lifecycle.save_tree_state()
   
-Before navigate: integrity check in recall context
-  → flags unrecorded edits across ALL files
+Before navigate: recall context returns unverified_edits list
+  → flags unrecorded edits across ALL files (from events.get_unverified_edits())
 ```
 
-### 2. DB-First Recall (Never Skip History)
+**Why integrity is an implicit leaf (GAP-1):** No MCP tool maps to LeafType.INTEGRITY. The integrity check lives in `validate_edit()`, which IS the integrity leaf — it performs the hash check AND marks the leaf as completed. The edit handler in `mcp.py` calls both `validate_operation()` and `validate_edit()`. This mirrors what worked in the experiments: post-hoc hash comparison without an explicit integrity step.
+
+### 2. DB-First Recall (Never Skip History) — GAP-6
 
 ```
 First operation on any file:
-  tree.validate_operation("navigate", file) → BLOCKED
-  reason: "Mandatory leaf 'recall' not yet visited"
-  prescriptive: "Query DB first: get_session(), pin_search()"
+  tree.validate_operation("navigate", file)
+  → if recall not visited: allowed=True, warning prepended to prescriptive_next:
+    "⚠ recall not yet visited. Call get_session() for DB context. 
+     Proceeding without history — risk of stale context."
+  → prescriptive_next: "EML: explore. navigate() to check topology and function map."
 
-Agent must call get_session() or pin_search() first.
-These populate the recall context:
-  - last session summary (what was edited, what passed/failed)
-  - related pins and decisions
-  - topology and function map
-  - unrecorded edits across project
+Agent calls get_session() — recall context is returned:
+  - last session summary (from lifecycle.get_last_session_summary())
+  - related pins and decisions (from knowledge.search_pins())
+  - topology and function map (from topology.classify() + topology.get_function_map())
+  - unrecorded edits across project (from events.get_unverified_edits())
+  
+Session-scoped recall (GAP-6): When recall completes in one file's tree,
+all file trees in the same session are marked as recall-complete.
+Each file tree independently runs explore→locate→read→integrity→edit→verify→record.
 ```
 
 ### 3. Prescriptive Next Step (Every Response)
 
 ```
-After every successful operation:
+After every operation:
   response.prescriptive_next = "EML: explore ✓. Next: targeted_grep for function name."
   response.context_health = "55% full"
+  
+Adaptive layer (GAP-8):
+  - Context >85%: "⚠ Context near full. Complete current leaf, then mcm_compress()."
+  - Verify×3+: "Already verified 3x. Consider: is another verify necessary?"
+  - Unrecorded changes: "⚠ Unrecorded changes. Call record_edit() to sync."
   
 Agent never wonders "what do I do next?" — the tree tells it.
 ```
@@ -551,18 +684,69 @@ After record_test("pass") + tree is complete:
   
 Any subsequent navigate/read on this file:
   tree.validate_operation("navigate", file) 
-  → returns "🌲 Tree COMPLETE. Task is done." (still allowed but warned)
+  → returns "🌲 Tree COMPLETE. Task is done." (still allowed)
 ```
 
-### 5. Context Health (Agent-Controlled Pruning)
+### 5. Context Health (Agent-Controlled Pruning) — GAP-11
 
 ```
-Every tool call: tree.increment_turn(file_path)
+Every tool call: tree.increment_turn()  # session-level, not per-file
   response.context_health: 55%, 70%, 85%, 95%...
 
 Agent sees the fill percentage in every response.
 Decides when to mcm_compress() — fully agent-controlled.
 No automatic pruning, no hooks required.
+```
+
+### 6. Multi-File Coordination — GAP-6
+
+```
+Session = task. One session = one task.
+TreePosition.session_id links all file trees to the session.
+
+When recall completes for one file:
+  → _mark_session_recall_complete(session_id)
+  → ALL file trees in the session get RECALL marked as completed
+
+After recall, each file tree independently runs:
+  explore → locate → read → integrity → edit → verify → record
+```
+
+### 7. Behavior Observation — GAP-7, GAP-9
+
+```
+The tree IS the behavior recognizer:
+  - _tool_to_leaf() maps every tool call to a leaf
+  - visit_counts track per-leaf frequency
+  - _prescriptive_for_leaf() adapts based on observed patterns
+  - Loop detection (3+ re-visits): escalates warnings
+  - Recorded path becomes task type for instant replay (GAP-14)
+```
+
+### 8. Native Tool Bypass — GAP-12
+
+```
+The tree can't see native client tools (bash, read_file via client). Instead:
+
+1. MCM tools are the attractive path — they return prescriptive_next, DB context,
+   session history, and function maps. Native tools return raw data only.
+   Agents naturally prefer MCM tools because they give richer context.
+
+2. Integrity leaf is the safety net — if the agent uses a native edit,
+   the next MCM tool call triggers a hash check:
+   "⚠ File changed outside MCM. Call record_edit() to sync."
+
+3. Recall context warns upfront: "Use MCM tools (navigate, record_edit)
+   for full context tracking."
+```
+
+### 9. Degraded Mode — GAP-16
+
+```
+If a mandatory prereq can't complete (DB down, network issue):
+  → tree warns but allows operations to proceed
+  → "⚠ recall not available (DB error). Proceeding in degraded mode."
+  → No "escape hatch" needed — the tree never blocks (GAP-5)
 ```
 
 ---
@@ -581,7 +765,20 @@ This is a **broadcast** — the agent gets context for every file in the project
 
 ### The Guaranteed Solution: Gate, Don't Dump
 
-Since the tree now REQUIRES `get_session()` before any file operation, every agent calls it — no platform injection needed. The tree blocks `navigate()` until recall is visited. This flips the model from **"here's everything upfront"** to **"tell me what you're working on, I'll tell you what you need."**
+The tree's prescriptive guidance makes `get_session()` the attractive first step — no platform injection needed. The tree warns when `navigate()` is called before recall, and the prescriptive_next guides the agent to call `get_session()` first. This flips the model from **"here's everything upfront"** to **"tell me what you're working on, I'll tell you what you need."**
+
+**Key methods and their domain placement (GAP-3, GAP-4):**
+
+| Method | Domain Protocol | Purpose |
+|--------|:---:|---|
+| `get_last_session_summary()` | `lifecycle.py` | Queries sessions table for last N sessions' edits, test results, active files |
+| `get_unverified_edits()` | `events.py` | Queries code_events for files with edits but no corresponding record_edit event |
+| `get_function_map(file_path)` | `topology.py` | Parse file for def/class line numbers, return function-level topology |
+| `get_file_size(file_path)` | `topology.py` | File size is topology metadata |
+| `get_last_recorded_hash(file_path)` | `events.py` | Queries code_events detail field for last recorded file hash |
+| `get_file_history(file_path)` | `events.py` | ✅ Already exists — ready to use |
+| `classify(file_path)` | `topology.py` | ✅ Already exists — ready to use |
+| `search_pins(file_path)` | `knowledge.py` | ✅ Already exists — ready to use |
 
 ### New Session Startup Flow
 
@@ -591,8 +788,10 @@ Agent starts session on any MCP client
 Agent describes task — tries to call navigate("auth.py")
   ↓
   tree.validate_operation("navigate", "auth.py")
-  → BLOCKED: "Mandatory leaf 'recall' not yet visited"
-  → prescriptive: "Call get_session() first."
+  → allowed: True (never blocks, GAP-5)
+  → prescriptive_next: "⚠ recall not yet visited. Call get_session() for DB context.
+    Proceeding without history — risk of stale context.
+    EML: explore. navigate() to check topology and function map."
   ↓
 Agent calls get_session()          ← 250 tokens (LEAN)
   ├─ NBL string (50 tokens)       — same compact vector, unchanged
@@ -604,8 +803,8 @@ Agent calls get_session()          ← 250 tokens (LEAN)
   ↓
 Agent calls navigate("auth.py")    ← 350 tokens (RICH, file-specific)
   ├─ Topology for auth.py only     — primitive, confidence, line count, edit count
-  ├─ Function map                  — line numbers of every def/class
-  ├─ Recent events for auth.py     — last edit, last test result
+  ├─ Function map                  — line numbers of every def/class (GAP-3: topology.get_function_map())
+  ├─ Recent events for auth.py     — last edit, last test result (events.get_file_history())
   ├─ Weighted pheromone route      — best path + success rate + avg tokens
   └─ prescriptive_next             — "explore ✓. Next: targeted_grep"
   ↓
@@ -749,12 +948,12 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 |------|--------|
 | `store.py` | → plain Python. Wrapped in cache layer. |
 | `protocols/reasoning.py` | Removed. All guidance flows from tree protocol. |
-| `protocols/lifecycle.py` | + `compress_with_prescription()` auto-creates PiN |
-| `protocols/events.py` | + missing-args recovery, + `suggest_instant_replay()` |
+| `protocols/lifecycle.py` | + `compress_with_prescription()` auto-creates PiN, + `get_last_session_summary()` (GAP-3), + `save_tree_state()` / `load_tree_state()` for tree persistence (GAP-10) |
+| `protocols/events.py` | + `get_unverified_edits()` (GAP-3), + `get_last_recorded_hash(file_path)` (GAP-4), + missing-args recovery, + `suggest_instant_replay()` |
 | `protocols/knowledge.py` | + relevance scoring, + make `search_memory()` primary |
-| `protocols/nbl.py` | + tree state flags in NBL vector |
-| `protocols/topology.py` | + `get_file_size()`, + `get_function_map()` |
-| `mcp.py` | + tree validation in every handler, + context health in every response |
+| `protocols/nbl.py` | + tree state flags in NBL vector (position 34, GAP-20) |
+| `protocols/topology.py` | + `get_file_size()`, + `get_function_map()` (GAP-3) |
+| `mcp.py` | + tree validation in every handler (never blocks, GAP-5), + context health in every response |
 
 ---
 
@@ -762,10 +961,10 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 
 | File | Purpose |
 |------|---------|
-| `mcm/protocols/tree.py` | **Centerpiece.** EML tree enforcement — validates every operation, enforces ordering, tracks integrity, signals health. |
+| `mcm/protocols/tree.py` | **Centerpiece.** Fluid gate EML tree — validates every operation (never blocks), enforces ordering via prescriptive guidance, tracks integrity through hash comparison, signals context health. |
 | `mcm/protocols/cache.py` | CachedCoordinateStore — transparent cache for deterministic results |
-| `mcm/protocols/plan_executor.py` | `submit_plan` with SQLite SAVEPOINT checkpoint recovery |
-| `adapters/` directory | Optional platform hook adapters (3 files, ~30 lines each) |
+| `mcm/protocols/plan_executor.py` | `submit_plan` with SQLite SAVEPOINT checkpoint recovery (returns failure context, not atomic rollback — GAP-15) |
+| `adapters/` directory | Optional platform hook adapters (4 files, ~30 lines each) |
 
 ---
 
@@ -776,12 +975,26 @@ The tree is the foundation — everything else depends on it.
 
 | Step | File | Action |
 |------|------|--------|
-| 1.1 | NEW `mcm/protocols/tree.py` | Implement EMLTreeProtocol with all validation, integrity, recall context |
-| 1.2 | `mcm/mcp.py` | Route every handler through `tree.validate_operation()` |
+| 1.1 | NEW `mcm/protocols/tree.py` | Implement EMLTreeProtocol with fluid gate validation, recall context, adaptive prescriptives |
+| 1.2 | `mcm/mcp.py` | Route every handler through `tree.validate_operation()` (always returns `allowed=True`) |
 | 1.3 | `mcm/mcp.py` | Add `prescriptive_next` and `context_health` to every response |
 | 1.4 | `mcm/mcp.py` | Add post-completion detection via `tree.is_complete()` |
 | 1.5 | `mcm/protocols/topology.py` | Add `get_file_size()`, `get_function_map()` for recall context |
 | 1.6 | `mcm/protocols/lifecycle.py` | Add `compress_with_prescription()` |
+| 1.7 | `mcm/protocols/lifecycle.py` | Add `get_last_session_summary()` — queries sessions table for last N sessions (GAP-3) |
+| 1.8 | `mcm/protocols/events.py` | Add `get_unverified_edits()` — queries code_events for edit-without-record patterns (GAP-3) |
+| 1.9 | `mcm/protocols/events.py` | Add `get_last_recorded_hash()` — queries code_events detail field for last recorded hash (GAP-4) |
+| 1.10 | `mcm/protocols/lifecycle.py` | Add `save_tree_state()` / `load_tree_state()` for tree persistence across server restarts (GAP-10) |
+
+### Wave 1.5: Regression Validation (GAP-18)
+
+**GAP-18 Resolution:** Before proceeding to Wave 2, run the existing 24-task experiment suite against tree-enabled SDK. Compare completion rates and token costs against Round 11 baseline. If any task regresses, fix before proceeding.
+
+| Step | File | Action |
+|------|------|--------|
+| 1.5.1 | `bootstrap/experiment.py` | Run all 24 tasks (A-X) with tree as MCP backend |
+| 1.5.2 | Analysis | Compare completion rate and token cost vs Round 11 baseline |
+| 1.5.3 | Fix | Resolve any regressions before Wave 2 proceeds |
 
 ### Wave 2: Cache + Search + Recovery (Second)
 Performance layer and edge case handling.
@@ -794,7 +1007,7 @@ Performance layer and edge case handling.
 | 2.4 | `mcm/protocols/knowledge.py` | Make `search_memory()` primary, text search fallback |
 | 2.5 | `mcm/protocols/events.py` | Add missing-args recovery + file context |
 | 2.6 | `mcm/protocols/events.py` | Add `suggest_instant_replay()` |
-| 2.7 | `mcm/protocols/actions/workflow.json` | Rewrite with task-type tree variants |
+| 2.7 | `mcm/protocols/actions/workflow.json` | Rewrite with generic EML tree sequences (no task-type variants — GAP-7) |
 
 ### Wave 3: Plan-First Execution + Adapters (Third)
 Phase 5 levers and platform integrations.
@@ -818,8 +1031,10 @@ Phase 5 levers and platform integrations.
 | 2 | **Auto-create PiN on compress** | Exp 33: cross-session resume fails without PiN saved at compress time. |
 | 3 | **API-based license gating** | MCP server validates against remote endpoint at startup. `MCM_OFFLINE_MODE` fallback. |
 | 4 | **Function-map in navigate()** | Round 9: function line numbers enable surgical `partial_read`. Cached per Wave 2. |
-| 5 | **Tree as enforcement, adapters as optional** | Tree works for every MCP client. Adapters add auto-recording for platforms with hooks. |
-| 6 | **Agent-controlled pruning** | Tree signals context health. Agent decides when to compress. No automatic pruning. |
+| 5 | **Tree as guidance, adapters as optional** | Tree works for every MCP client via prescriptive redirection (never blocks). Adapters add auto-recording for platforms with hooks. (GAP-5: redirect, never block) |
+| 6 | **Agent-controlled pruning** | Tree signals session-level context health (GAP-11). Agent decides when to compress. No automatic pruning. |
+| 7 | **Task type is output, not input** | All trees use the same generic sequence. The tree observes behavior via `_tool_to_leaf()` and visit counts. Recorded path becomes task type for instant replay. (GAP-7) |
+| 8 | **Integrity is an implicit leaf** | No MCP tool maps to INTEGRITY. `validate_edit()` performs the hash check AND marks the integrity leaf as completed. Matches what the experiment harness actually did. (GAP-1) |
 
 ---
 
@@ -827,13 +1042,16 @@ Phase 5 levers and platform integrations.
 
 | Was Broken | How Tree Fixes It |
 |-----------|-------------------|
-| Agent edits file, forgets record_edit → DB stale | `integrity` leaf: hash check blocks edit until recorded. Post-navigate flags unrecorded changes. |
-| Agent skips DB, goes straight to filesystem grep | `recall` leaf: BLOCKS explore until get_session/pin_search visited. |
-| Agent doesn't see session history | `recall` context: returns last session summary, recent events, related pins. |
+| Agent edits file, forgets record_edit → DB stale | `validate_edit()` hash check warns: "⚠ Unrecorded changes. Call record_edit() after this edit." Edit proceeds (never blocked). Warning clears on record_edit. (GAP-1) |
+| Agent skips DB, goes straight to filesystem grep | `recall` prescriptive: "⚠ recall not yet visited. Call get_session() for DB context." Explore proceeds but degraded. Rich DB context incentivizes recall. (GAP-5) |
+| Agent doesn't see session history | `recall` context: returns last session summary, recent events, related pins. Targeted per-file, not broadcast. (GAP-6) |
 | Agent re-reads after compress | Prescriptive recall: "ALREADY EDITED: file.py. Do NOT re-edit." in every recall response. |
-| Agent re-verifies after completion | `terminal` leaf: tree locks. Subsequent navigate/read warned "Tree COMPLETE." |
-| Context fills up silently | `context_health` in every response: 70%, 85%, 95%. Agent sees fill and compresses. |
-| No enforcement of DB-first workflow | Tree REQUIRES recall before explore. Agent MUST query DB before touching code. |
+| Agent re-verifies after completion | `terminal` leaf: subsequent navigate/read returns "🌲 Tree COMPLETE. Task is done." Still allowed. |
+| Context fills up silently | `context_health` in every response: 70%, 85%, 95%. Agent sees fill and compresses. Session-level tracking (GAP-11). |
+| No DB-first workflow guidance | Tree prescriptive_next guides recall→explore sequence. Information asymmetry (richer context from DB) makes following the tree self-rewarding. |
+| Server restart loses tree state | lifecycle.py persists tree state after every leaf advance. Cold start resumes from saved state. (GAP-10) |
+| Multi-file tasks uncoordinated | session_id on TreePosition. One recall completes for all file trees in session. Each file tree runs independently after. (GAP-6) |
+| Native tool bypass breaks tracking | MCM tools return richer context (prescriptive_next, DB data). Integrity hash check catches non-MCM edits as warnings. (GAP-12) |
 
 ---
 
@@ -889,19 +1107,19 @@ Matching previous task → pre-filled EML tree → agent confirms. Near-zero tok
 | Removing get_session() → +50% exploration | Exp 28a |
 | Raw pheromone routes → +38% tokens | Exp 25, `pin_2727572a77bf` |
 
-### Token Savings Projection
+### Token Savings Projection (GAP-17: No Double-Counting)
 
-| Change | Reduction | Cumulative | Status |
-|--------|----------|------------|--------|
-| Baseline | 78,000 avg | 78,000 | Measured R11 |
-| + Tree enforcement (recall, integrity, prescriptive) | ~15K | 63,000 | **PROVEN** Exp 32 |
-| + Task-type variants | ~10K | 53,000 | **PROVEN** 9 rounds |
-| + Prescriptive recall | ~8K | 45,000 | **PROVEN** Exp 32 |
-| + Cached responses | ~16K | 29,000 | Designed L2 |
-| + submit_plan | ~19K | <10,000 | Designed L1 |
-| + Instant replay | near-zero | <5,000 | Designed L3 |
+Savings categorized into independent groups. Guidance-related savings (tree + prescriptive + prescriptive recall) and I/O-related savings (caching OR submit_plan, not both) don't double-count.
 
-**Target: <10K tokens per repeated task, <15K per novel task.**
+| Change | Reduction | Cumulative | Group | Status |
+|--------|----------|------------|-------|--------|
+| Baseline | 78,000 avg | 78,000 | — | Measured R11 |
+| + Tree guidance (recall, prescriptive, prescriptive recall) | ~20K | 58,000 | Guidance | **PROVEN** Exp 32,33 |
+| + Adaptive prescriptives (context-aware, GAP-8) | ~6K | 52,000 | Guidance | **PROVEN** reasoning.py saved ~40% |
+| + Cached I/O responses | ~16K | 36,000 | I/O | Designed L2 |
+| + Instant replay (repeated tasks) | ~26K | <10,000 | Plan | Designed L3 |
+
+**Realistic targets (GAP-17):** ~34K per novel task. <10K for repeated tasks with instant replay. Cached I/O and submit_plan are mutually exclusive I/O savings — caching reduces per-turn token responses; submit_plan reduces turns. Both achieve similar absolute savings through different mechanisms.
 
 ---
 
