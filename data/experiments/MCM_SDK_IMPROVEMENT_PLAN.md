@@ -980,9 +980,11 @@ Agent learns: recording = healthy session. Skipping = degraded session.
 
 The mcp.py rewrite is the **highest-risk implementation step** because every tool handler needs modification. A missed handler means the tree doesn't advance for that leaf.
 
-### Handler Risk Matrix
+### Handler Risk Matrix (Resolved by Wrapper)
 
-| Handler | Risk | Paired Ops | What Could Go Wrong |
+The wrapper architecture (Wave 1 steps 1.2-1.4) eliminates per-handler risk. The risks below are documented for context — the single `_handle_tool()` dispatch wrapper handles all of them in one place. Handler code is unchanged.
+
+| Handler | Risk | Paired Ops | What Could Go Wrong (If No Wrapper) |
 |---------|:---:|:---:|---|
 | `get_session` | 🔴 High | `tree.build_recall_context()` | Redesign: tree state + NBL + recording_compliance. Old broadcast format must be replaced. Wrong format = agent misses tree position. |
 | `navigate` | 🟡 Medium | `tree.validate_operation()` | Already well-structured. Existing `suggested_next` already guides to edit. Tree adds `explore ✓` position. |
@@ -1005,11 +1007,13 @@ The mcp.py rewrite is the **highest-risk implementation step** because every too
 | **Tree state desync** | Handler calls validate_operation but response fails → tree advanced in memory, agent didn't see result | Transactional: advance tree only after response succeeds |
 | **Missing the paired call** | record_edit missing mark_recorded() or record_test missing mark_terminal() → integrity/tree broken silently | Code review checklist. Wave 1.5 regression suite catches both |
 
-### Why mcp.py Is the Weakest Link — 83% Confidence
+### Why mcp.py Is the Weakest Link — Resolved by Wrapper Architecture
 
-Not because any individual handler is hard — each is 10-20 lines. It's the **combinatorial risk** of 12 handlers × 4-5 components (tree, events, topology, lifecycle, store) = **50+ integration points**. One missed `mark_recorded()` silently breaks integrity for an entire session.
+The original plan had per-handler tree calls spread across 12 handlers × 5 components = 50+ integration points. One missed `mark_recorded()` silently breaks integrity for an entire session.
 
-**Silver lining:** Redirect philosophy means nothing blocks. A broken handler degrades guidance but doesn't halt progress. Wave 1.5 catches regressions across all 24 tasks.
+**Resolution:** The single `_handle_tool()` dispatch wrapper (Wave 1 steps 1.2-1.4) collapses 50 integration points → **1**. The wrapper handles tree validation before every execution, paired operations after, and response formatting — all in one place. Individual handlers are unchanged and don't know the tree exists.
+
+**Confidence: 83% → ~95%** after wrapper. Wave 1.5 still runs 24-task regression suite to validate end-to-end.
 
 ### What `get_session()` Returns for Recording Health
 
@@ -1142,7 +1146,7 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 | `protocols/knowledge.py` | + relevance scoring, + make `search_memory()` primary |
 | `protocols/nbl.py` | + tree state flags in NBL vector (position 34, GAP-20) |
 | `protocols/topology.py` | + `get_file_size()`, + `get_function_map()` (GAP-3) |
-| `mcp.py` | + tree validation in every handler (never blocks, GAP-5), + tree's `prescriptive_next` prepended as first text in every response, + `context_health` in every response, + `recording_compliance` in get_session(). **Preserves existing suggested_next chain** (`record_edit → record_test → pin_add → compress`) — tree augments, doesn't replace. |
+| `mcp.py` | + single `_handle_tool()` dispatch wrapper — tree validation before every execution, paired operations after, response formatting. **Zero changes to existing handler logic.** Existing `suggested_next` chain (`record_edit → record_test → pin_add → compress`) preserved untouched. Tree augments from outside via wrapper. |
 
 ---
 
@@ -1165,9 +1169,9 @@ The tree is the foundation — everything else depends on it.
 | Step | File | Action |
 |------|------|--------|
 | 1.1 | NEW `mcm/protocols/tree.py` | Implement EMLTreeProtocol with fluid gate validation, recall context, adaptive prescriptives |
-| 1.2 | `mcm/mcp.py` | Route every handler through `tree.validate_operation()` (always returns `allowed=True`) |
-| 1.3 | `mcm/mcp.py` | Add `prescriptive_next` as first text in every response, `context_health` in every response, and `recording_compliance` in get_session() |
-| 1.4 | `mcm/mcp.py` | Add post-completion detection via `tree.is_complete()` |
+| 1.2 | `mcm/mcp.py` | Add single `_handle_tool()` dispatch wrapper — one entry point that calls `tree.validate_operation()` before every tool execution, handles paired operations (`mark_recorded()`, `mark_terminal()`) after execution, and formats every response with `prescriptive_next`. **Zero changes to existing handler logic.** |
+| 1.3 | `mcm/mcp.py` | Add `_format_tree_response()` — prepends `prescriptive_next` as first text, appends `context_health`. Used by wrapper only. Existing `suggested_next` chain in handlers is preserved untouched. |
+| 1.4 | `mcm/mcp.py` | Add `_extract_file()` — maps tool name → file_path from arguments. Simple mapping for `navigate`, `edit_file`, `write_file`, `record_edit`, `record_test`, `partial_read`, `read_file`, `targeted_grep` (~15 lines). |
 | 1.5 | `mcm/protocols/topology.py` | Add `get_file_size()`, `get_function_map()` for recall context |
 | 1.6 | `mcm/protocols/lifecycle.py` | Add `compress_with_prescription()` |
 | 1.7 | `mcm/protocols/lifecycle.py` | Add `get_last_session_summary()` — queries sessions table for last N sessions (GAP-3) |
