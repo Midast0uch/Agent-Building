@@ -1320,3 +1320,246 @@ Savings categorized into independent groups. Guidance-related savings (tree + pr
 *Plan generated from 71+ live experiments across 11 rounds, 3 models, 24 tasks.*
 *Primary source: EML_SDK_IMPROVEMENT_REPORT.md*
 
+---
+
+## 🛑 IMPLEMENTATION STOP MARKER — 2026-05-07
+
+**Wave 1.1 COMPLETE:** `mcm/protocols/tree.py` created (450 lines, all key methods)
+**Wave 1.2-1.4 COMPLETE:** `mcm/mcp.py` dispatch wrapper integrated (`_handle_tool`, `_get_tree`, `_extract_file`, `_format_tree_response`)
+**NEXT:** Wave 1.5 (topology methods) after post-rosetta adjustments are integrated
+
+**Open items below this marker are unapplied to code — review before continuing.**
+
+---
+
+# Post-Rosetta Adjustments & Enhancements
+
+**Date:** 2026-05-07
+**Context:** After architecture review of the EML Tree Rosetta, these adjustments
+fill gaps in medium-file handling, re-edit paths, recording prerequisites, NBL encoding,
+plan-first execution, instant replay, and Windows compatibility.
+
+---
+
+## A1. Medium-File `read_file` Redirection (Fix for B, C, D 0% Completion)
+
+**Problem:** Round 9 showed 0% completion on medium-file (~250-line) tasks. The agent
+ignores DB-native topology and reads the entire file via `read_file`, leading to
+confusion and missed deadlines.
+
+**Adjustment:**
+- In the `read_file` handler (inside the wrapper's dispatch), when the target file's
+  size (from `topology.get_file_size(file)`) is >50 lines and ≤500 lines, the response
+  **must not** return raw file contents. Instead return:
+  - Function topology from `topology.get_function_map(file)` with line numbers
+  - Truncated first 50 lines (for context)
+  - Prominent redirection message:
+    ```
+    ⚠️  This file is {N} lines. The DB has function topology available.
+        Use targeted_grep("function_name") to find specific insertion points.
+        Use partial_read(start, end) to read only the relevant section.
+        Full file read is not recommended for files >50 lines.
+    ```
+- Files ≤50 lines: `read_file` returns full content (unchanged)
+- Files >500 lines: existing DB-native redirection via `navigate()` is sufficient;
+  `read_file` returns topology + truncated content as above
+
+**Implementation:** Redirection, not a block. Agent can still call `partial_read` for
+specific sections. Goal: prevent accidental full-file consumption.
+
+**Expected Impact:** Medium-file refactors → ≥80% completion (matches large-file tasks)
+
+---
+
+## A2. Re-Edit Path After Failed Verification / `record_test(fail)`
+
+**Problem:** The state diagram shows `VERIFY → RECORD → TERMINAL` but doesn't define
+what happens when verification fails. Refactors stall — agent can't fix failing imports
+and never reaches a passing `record_test`.
+
+**Adjustment:**
+- When `run_command` returns exit code ≠ 0, `prescriptive_next` says:
+  ```
+  Tests failed. Correct the issue in <file> (edit_file) and re-verify.
+  ```
+  Tree position stays in `VERIFY` (or cycles to `EDIT`), visit count incremented.
+
+- When `record_test("file", "fail")` is called, the wrapper does **not** advance to
+  TERMINAL. Instead:
+  ```
+  record_test() indicated failure. Re-edit <file> and ensure tests pass
+  before recording a 'pass'.
+  ```
+  Tree position stays at REFLECT or transitions to EDIT.
+
+- Terminal leaf reached **only** when `record_test("file", "pass")` is called.
+
+**State Diagram Update:**
+```
+VERIFY (test passes) → RECORD → TERMINAL
+VERIFY (test fails)  → EDIT    (re-edit)
+RECORD (record_test fail) → EDIT (re-edit)
+```
+
+---
+
+## A3. `record_edit` Prerequisite for Terminal State
+
+**Problem:** Historical data shows agents sometimes call `record_test` without first
+calling `record_edit`, skipping structured edit event recording. This breaks recording
+compliance, making edits untraceable.
+
+**Adjustment:**
+- Tree requires `record_edit` for the edited file **before** `record_test` can advance
+  to TERMINAL for that file.
+- When `record_test` is called and no `record_edit` exists for the same file in the
+  current session, the wrapper returns:
+  ```
+  ⚠️  No record_edit found for this file. Call record_edit("file.py") first,
+      then record_test("file.py", "pass").
+  ```
+  Tree position is **not** advanced to TERMINAL.
+
+**Implementation:** Wrapper queries `events.get_last_recorded_edit(session_id, file)`
+before calling `mark_terminal()`. If None, responds with guidance.
+
+**Expected Impact:** Recording compliance → 100% for all completed tasks.
+
+---
+
+## A4. NBL `tree_stage` Encoding (Position 34)
+
+**Problem:** The plan mentions `tree_stage` at NBL position 34 but doesn't define
+its enumeration values.
+
+**Adjustment — fixed integer encoding:**
+
+| Value | Stage Name | Meaning |
+|-------|------------|---------|
+| 0 | UNINITIALIZED | Cold start, no recall done |
+| 1 | RECALL | `get_session()` called, session context loaded |
+| 2 | EXPLORE | File navigated, topology known |
+| 3 | LOCATE | Target function located via grep / partial read |
+| 4 | READ | Insertion point read |
+| 5 | EDIT | Changes made (`edit_file` / `write_file`) |
+| 6 | VERIFY | Tests run |
+| 7 | RECORD | `record_edit` + `record_test(pass)` complete; TERMINAL |
+
+- NBL updated at each tree advancement by the wrapper via `nbl.set_tree_stage(session_id, stage_value)`
+- On cold start, `get_session()` loads last session's NBL and uses tree_stage to
+  reconstruct recall context and suggest next leaf
+
+---
+
+## A5. `submit_plan` Tool — Plan-First Execution (Wave 2)
+
+**Problem:** Turn-by-turn execution wastes tokens on endless tool-response round-trips.
+The agent knows the ideal EML tree sequence but has no way to execute it atomically.
+
+**Adjustment:**
+- New MCP tool: `submit_plan(plan: List[Operation])`
+- `Operation` dict: `{"op": "navigate", "file": "..."}`, `{"op": "edit_file", ...}`, etc.
+- Wrapper validates the plan:
+  1. Each operation checked against EML tree grammar (valid path: RECALL→EXPLORE→LOCATE→READ→EDIT→VERIFY→RECORD)
+  2. Spiral detection (≤2 consecutive verify leaves)
+  3. If validation fails, rejected with specific guidance
+- If valid, plan executed as batch with single consolidated response:
+  - Per-edit results and verification
+  - Final tree state: TERMINAL if all steps succeeded
+- Agent receives one message; no further turns needed
+
+**Expected Impact:** 10-14 turn tasks (~70K tokens) → 1-2 turns (~15-20K tokens).
+**60-70% token reduction** for standard completion patterns.
+
+**Implementation Note:** Plan execution must respect same tree advancement and
+persistence calls (`mark_recorded`, `mark_terminal`).
+
+---
+
+## A6. Instant Replay from DB (Exponential Lever 2)
+
+**Problem:** Many tasks are repeated (same file, same function pattern). Agent
+rediscovers the same successful path each time. DB now stores complete EML trees
+for completed tasks.
+
+**Adjustment:**
+- When `get_session()` runs, check `experiment_runs` for previously completed run
+  with same `task_class`, same `target_file`, completion status = 1
+- If found with stored `eml_tree`, response includes:
+  ```
+  📋 Instant replay available: This task was completed in 12 turns / 60K tokens
+     on 2026-05-05. Call replay_task("<task_hash>") to execute the proven path.
+  ```
+- New tool `replay_task(task_hash)`:
+  1. Retrieves stored EML tree
+  2. Validates against current file state (insertion point still empty, no conflicts)
+  3. Executes sequence as batch (similar to `submit_plan`)
+  4. Returns verification report, marks tree TERMINAL
+- If file state changed (function exists, lines shifted), replay aborted with
+  guidance to proceed manually
+
+**Expected Impact:** Repeated tasks → near-zero token cost (one `replay_task` call).
+
+---
+
+## A7. `python3` → `python` Translation on Windows
+
+**Problem:** All refactor verification steps use `python3`, which fails on Windows
+(where the command is `python`). This single issue caused the majority of refactor
+stalls in Rounds 6-9.
+
+**Adjustment:**
+- In `run_command` handler, before executing the command, apply platform-aware
+  translation:
+  - If OS is Windows, replace `python3` with `python`
+  - If command starts with `cd some/path && python3 ...`, transform to
+    `cd some/path && python ...`
+- Translation happens transparently in MCP server; agent never needs to know
+
+**Expected Impact:** Windows refactors become as reliable as Linux/macOS.
+
+---
+
+## A8. Revised Tree Lifecycle
+
+```
+RECALL → EXPLORE → LOCATE → READ → INTEGRITY → EDIT → VERIFY
+                  ↑                              │
+                  │ (verify fails)               │ (verify passes)
+                  └──────────────────────────────┘
+                                     │
+                                     ▼
+                                  RECORD (record_edit required)
+                                     │
+                                     ▼
+                               record_test(pass)
+                                     │
+                                     ▼
+                                  TERMINAL
+```
+
+**Key rules:**
+- `record_test(fail)` loops back to **EDIT**
+- `record_test` without prior `record_edit` for same file → guidance, stays in RECORD
+- Medium-file `read_file` redirection ensures READ stage uses precision tools
+- `submit_plan` and `replay_task` shortcut the entire lifecycle
+
+---
+
+## Updated Implementation Waves
+
+| Wave | Changes |
+|------|---------|
+| **Wave 1** | Core Rosetta + medium-file redirection (A1) + re-edit path (A2) + `record_edit` prerequisite (A3) + `python3` fix (A7) + lifecycle revision |
+| **Wave 1.5** | 24-task regression, confirm completion → ~95% |
+| **Wave 2** | `submit_plan` (A5) + Instant replay (A6) + NBL `tree_stage` encoding (A4) |
+| **Wave 3** | Adapters, polishing |
+
+---
+
+## 📍 IMPLEMENTATION RESUME POINT
+
+**Stopped after:** Wave 1.4 (mcp.py dispatch wrapper complete)
+**Next step:** Apply post-rosetta adjustment A7 (`python3` → `python` fix) then proceed to Wave 1.5 (topology.get_file_size, topology.get_function_map)
+**Branch:** `phase5-eml-tree` in `C:\Users\midas\mcm-sdk-phase5`
+

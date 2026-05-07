@@ -365,3 +365,67 @@ flowchart LR
 ---
 
 *Generated from MCM_SDK_IMPROVEMENT_PLAN.md + PHASE5_GAP_ANALYSIS.md — all 20 gaps resolved.*
+
+---
+
+## Post-Rosetta Adjustments (2026-05-07)
+
+### Revised Tree Lifecycle with Re-Edit Paths
+
+```mermaid
+stateDiagram-v2
+    [*] --> RECALL
+    RECALL --> EXPLORE
+    EXPLORE --> LOCATE
+    LOCATE --> READ
+    READ --> INTEGRITY
+    INTEGRITY --> EDIT
+    EDIT --> VERIFY
+    VERIFY --> EDIT : test fails
+    VERIFY --> RECORD : test passes
+    RECORD --> EDIT : record_test(fail) or no record_edit
+    RECORD --> TERMINAL : record_edit ✓ + record_test(pass)
+    TERMINAL --> [*]
+```
+
+**Key rules:**
+- `record_test(fail)` loops back to EDIT
+- `record_test` without prior `record_edit` for same file → guidance, stays in RECORD
+- Medium-file `read_file` (>50 lines) returns topology + truncated content, redirects to `partial_read`
+- `submit_plan` and `replay_task` shortcut the entire lifecycle
+
+### NBL `tree_stage` Encoding (Position 34)
+
+| Value | Stage | Meaning |
+|:---:|-------|---------|
+| 0 | UNINITIALIZED | Cold start, no recall done |
+| 1 | RECALL | `get_session()` called, session context loaded |
+| 2 | EXPLORE | File navigated, topology known |
+| 3 | LOCATE | Target function located via grep / partial read |
+| 4 | READ | Insertion point read |
+| 5 | EDIT | Changes made (`edit_file` / `write_file`) |
+| 6 | VERIFY | Tests run |
+| 7 | RECORD | `record_edit` + `record_test(pass)` complete; TERMINAL |
+
+This allows the DB to query exact session position without decoding the full tree state.
+
+### `read_file` Redirection by File Size
+
+| File Size | `read_file` Behavior |
+|-----------|---------------------|
+| ≤50 lines | Returns full content (unchanged) |
+| 51-500 lines | Returns function topology + first 50 lines + redirect to `partial_read` / `targeted_grep` |
+| >500 lines | Returns function topology + redirect to `navigate()` + `partial_read` |
+
+### `python3` → `python` Platform Translation
+
+All `run_command` calls transparently translate `python3` → `python` on Windows.
+The agent never sees or handles platform differences.
+
+### Submit_plan + Instant Replay (Wave 2)
+
+Two new tools shortcut turn-by-turn execution:
+- **`submit_plan(plan)`** — agent submits full EML tree sequence, server executes as batch, returns consolidated report
+- **`replay_task(hash)`** — loads proven path from DB for repeated tasks, validates against current state, executes or aborts
+
+Expected: 60-70% token reduction for standard patterns, near-zero for repeated tasks.
