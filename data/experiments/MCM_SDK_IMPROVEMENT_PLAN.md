@@ -1130,7 +1130,6 @@ Adapters are NOT part of the SDK core. They're reference implementations users c
 | `mcm-plugin/` (entire directory) | Replaced by optional `adapters/` + tree enforcement |
 | `.so`/`.pyd` compiled files | Plain Python with obfuscation |
 | `license.py` compiled module | Rewritten as thin HTTP client |
-| `kyudo.py` standalone | Redundant with `health.py` Kyudo class |
 | `actions/suggested.json` | Replaced by tree's dynamic `prescriptive_next` |
 
 ---
