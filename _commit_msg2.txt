@@ -1,9 +1,14 @@
-Wave 2: Cache + submit_plan + NBL tree_stage + instant replay
+feat: recall gate — MCM tools return minimal results until get_session() called
 
-- 2.1: CachedCoordinateStore (ResponseCache with TTL, invalidation)
-- 2.2: MCMClient + mcp.py cache integration (check before dispatch, save after)
-- A5: submit_plan tool — validate plan against tree grammar, execute atomically
-- A4: NBL tree_stage encoding — position 34, set_tree_stage() after each advance
-- A6: Instant replay — suggest_instant_replay() in events.py, replay_task tool
+All MCM tools (navigate, record_edit, run_command, etc.) now return
+{"status": "recall_required"} with guidance to call get_session() first.
+
+The gate opens permanently once get_session() completes. This creates
+strong information asymmetry: agents can't use MCM tools productively
+without calling get_session first. Once the gate opens, all tools
+return full results normally.
+
+Also fixed cache safety — _check_cache and _save_cache_result now
+handle missing cache module gracefully.
 
 Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
