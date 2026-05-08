@@ -1,8 +1,0 @@
-docs: update plan stop marker after Wave 2 completion
-
-- Wave 2.1-2.2: ResponseCache + client/mcp integration
-- A5: submit_plan tool with tree grammar validation
-- A4: NBL tree_stage encoding at position 34
-- A6: Instant replay — suggest_instant_replay + replay_task
-
-Co-authored-by: CommandCodeBot <noreply@commandcode.ai>

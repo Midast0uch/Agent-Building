@@ -1,2 +1,0 @@
-Tables: checkpoints, code_events, contracts, coordinate_path, file_nodes, folders, gradient_warnings, graph_edges, instance_registry, landmark_bridges, landmarks, memory_chain, pin_links, sqlite_sequence, pins, project_registry, sessions, test_nodes, work_items, experiment_runs, leaf_types
-
