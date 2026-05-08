@@ -433,67 +433,56 @@ Expected: 60-70% token reduction for standard patterns, near-zero for repeated t
 
 ---
 
-## Database Path Resolution (2026-05-08)
+## DB Path Resolution (Canonical — bootstrap/coordinates.py)
 
-### Resolution Priority Chain
+**Centralized in `bootstrap/coordinates.py`** — one `_resolve_coordinates_db()`
+function used by `session_start.py`, `kyudo.py`, and `mcp.py` (no duplication):
 
-```
-MCM_DB_PATH env var → --db CLI arg → project discovery → fail loudly
-```
+1. Try default path (`data/databases/coordinates.db`)
+2. Try local fallback (`.db.local`)
+3. **Walk up from cwd** to find project root (`AGENT.md` or `bootstrap/` at any
+   ancestor; also checks `~/AGENT` and `~/agent` as fallback)
+4. Search standard locations under project root: `data/databases/`, `bootstrap/`,
+   `.commandcode/` — if **multiple DBs found**, picks most recently modified by `mtime`
+5. Auto-create at `{project_root}/data/databases/coordinates.db` as last resort
 
-The MCP server **never silently creates a new database**. If no database is found at any
-resolved path, `_resolve_db_path()` raises `FileNotFoundError` with the searched paths.
+**mcp.py** delegates, doesn't reimplement:
 
 ```python
-@staticmethod
-def _resolve_db_path(db_path_arg: str = None) -> str:
-    # 1. MCM_DB_PATH environment variable (strongest signal)
-    env_path = os.environ.get("MCM_DB_PATH")
-    if env_path and os.path.isfile(os.path.abspath(env_path)):
-        return os.path.abspath(env_path)
-
-    # 2. CLI --db argument (if explicitly provided, not default)
-    if db_path_arg and db_path_arg != "coordinates.db":
-        abs_arg = os.path.abspath(db_path_arg)
-        if os.path.isfile(abs_arg):
-            return abs_arg
-
-    # 3. Project-relative discovery
-    cwd = os.getcwd()
-    for sp in [
-        os.path.join(cwd, "data", "databases", "coordinates.db"),
-        os.path.join(cwd, "..", "data", "databases", "coordinates.db"),
-        os.path.join(cwd, ".commandcode", "coordinates.db"),
-    ]:
-        if os.path.isfile(os.path.abspath(sp)):
-            return os.path.abspath(sp)
-
-    # 4. Check if provided/default path exists directly
-    if db_path_arg and os.path.isfile(os.path.abspath(db_path_arg)):
-        return os.path.abspath(db_path_arg)
-
-    # 5. No database found — fail loudly
-    raise FileNotFoundError(
-        "No MCM database found.\n"
-        f"  MCM_DB_PATH env: {'set but not found' if env_path else 'not set'}\n"
-        f"  --db arg: {db_path_arg or 'default (not found)'}\n"
-        f"  Searched: {[os.path.abspath(p) for p in search]}\n\n"
-        "Set MCM_DB_PATH to your coordinates.db path, or use --db <path>."
-    )
+try:
+    from bootstrap.coordinates import _resolve_coordinates_db
+except ImportError:
+    sys.path.insert(0, project_root)
+    from bootstrap.coordinates import _resolve_coordinates_db
+self._db_path = os.path.abspath(db_path if db_path else _resolve_coordinates_db())
 ```
 
-### Store-Level Guard
+Picks latest by mtime when multiple DBs exist:
 
-`CoordinateStore.__init__()` accepts `create_if_missing=False` (default) in MCP mode.
-If the database file doesn't exist, it raises `FileNotFoundError` **before** any
-directory creation or schema initialization.
+```python
+candidates = []
+for root in [project_root, cwd]:
+    for subpath in ["data/databases/...", "bootstrap/...", ".commandcode/..."]:
+        if os.path.isfile(candidate):
+            candidates.append((os.path.getmtime(candidate), candidate))
+candidates.sort(reverse=True)
+return candidates[0][1]  # Most recently modified
+```
 
-### Bootstrap DB Path Fixes
+### CoordinateStore LOCATE-Phase Methods
 
-Both `bootstrap/coordinates.py` (`_resolve_coordinates_db()`) and
-`bootstrap/session_start.py` (top-level DATABASE_PATH resolution) now fail loudly
-when the primary database is unreachable and no `.local` fallback exists — instead of
-silently creating a new empty database at the unreachable path.
+Two new methods on `CoordinateStore` for the LOCATE phase of EML tree lifecycle:
+
+- **`grep_files(pattern, include_filter, directory, limit)`** — Runs grep via
+  subprocess, cross-references with `file_nodes` for topology primitives and
+  confidence scores. Returns `[{file, text, confidence, primitive}]`.
+  
+- **`glob_files(pattern, directory, limit)`** — Runs `glob.glob()`, cross-references
+  each match with `file_nodes`, returns `[{file, confidence, primitive}]` sorted by
+  confidence descending.
+
+MCP delegates via `self.mcm._store.grep_files()` / `.glob_files()` in the `mcm_grep`
+and `mcm_glob` handlers — thin adapter pattern, no implementation in `mcp.py`.
 
 ---
 
@@ -521,23 +510,60 @@ others require the agent to request it.
 
 ---
 
-## MCM-EML Tool List (14 Tools)
+## Session Gate — Three-Layer Recall Enforcement
+
+Before `get_session()` is called, a **three-layer gate** ensures the agent must
+load session state before using any MCM tool:
+
+1. **Dynamic Registration** — `list_tools()` returns ONLY `get_session` until recall
+   completes. The agent physically cannot see other tools in its manifest. After
+   `get_session()`, `send_tool_list_changed()` notifies the client to re-fetch,
+   at which point all 16 tools appear.
+
+2. **Hard Rejection** — `_handle_tool()` rejects every non-`get_session` call with
+   a tree-formatted prescriptive response (`→ get_session() FIRST`). Even if a
+   client caches the full tool list, the server still blocks execution.
+
+3. **MCM-Wrapped Native Tools** — `mcm_grep` and `mcm_glob` provide gated,
+   topology-enriched replacements for native `grep`/`glob`. After recall, results
+   include file confidence scores and topology primitives from `file_nodes`.
+
+**Re-gating:** `mcm_compress()` resets `_recall_done`, forcing the agent to call
+`get_session()` again after compression to reload state from the checkpoint.
+
+```text
+Before recall:
+  list_tools → [get_session]          # 1 tool only
+  navigate() → "→ get_session() FIRST" # tree prescriptive rejection
+  mcm_grep() → "→ get_session() FIRST" # same rejection
+
+After recall:
+  list_tools → [all 16 tools]
+  navigate() → full topology + routes
+  mcm_grep() → grep results + file_node confidence scores
+```
+
+---
+
+## MCM-EML Tool List (16 Tools)
 
 | Tool | Leaf | Purpose |
 |------|------|---------|
-| `get_session` | RECALL | Query DB: NBL state, session history, recording compliance |
+| `get_session` | RECALL | Query DB: NBL state, session history, recording compliance. Unlocks the gate. |
 | `navigate` | EXPLORE | File topology, function map, pheromone routes |
+| `mcm_grep` | LOCATE | Gated grep with file_node topology enrichment. Prefer over native grep. |
+| `mcm_glob` | LOCATE | Gated glob sorted by topology confidence. Prefer over native glob. |
+| `read_file` | READ | Read file. >50 lines: returns topology + truncated view. |
+| `run_command` | VERIFY | Run shell command. python3→python on Windows. |
 | `record_edit` | RECORD | Record file edit. Call immediately after every edit. |
 | `record_create` | RECORD | Record file creation |
 | `record_test` | RECORD | Record test result. "pass" marks tree TERMINAL. |
 | `pin_add` | — | Persist decisions, patterns, knowledge |
 | `pin_search` | RECALL | Search PiNs by query |
 | `pin_list` | — | List existing PiNs |
-| `mcm_compress` | — | Save checkpoint. Call when context >80%. |
+| `mcm_compress` | — | Save checkpoint. Resets recall gate. Call when task complete. |
 | `mcm_recall` | RECALL | Recover context after compression |
 | `health_check` | — | Full coordinate database health check |
-| `run_command` | VERIFY | Run shell command. python3→python on Windows. |
-| `read_file` | READ | Read file. >50 lines: returns topology + truncated view. |
 | `submit_plan` | — | Submit complete execution plan for atomic batch execution |
 
 ---
@@ -563,11 +589,14 @@ so that `nbl.py._build_fixed_vector()` doesn't crash when accessing `reasoning.m
 - A7: python3 → python Windows translation in run_command
 - Wave 2.1-2.5: Cache, submit_plan, NBL tree_stage, instant replay, knowledge scoring
 - Wave 1.5 integration test: 25/25 PASS → 21/21 PASS
-- ✅ **DB path resolution:** _resolve_db_path() + MCM_DB_PATH env var + project discovery
+- ✅ **Session gate:** Three-layer enforcement — dynamic registration, hard rejection (tree prescriptive format), MCM-wrapped native tools (mcm_grep, mcm_glob, 16 total tools)
+- ✅ **DB path resolution:** Centralized in bootstrap/coordinates.py with project-root walk-up, latest-by-mtime selection, auto-create at data/databases/
+- ✅ **CoordinateStore:** Added grep_files() and glob_files() — LOCATE-phase methods with file_node enrichment
+- ✅ **Re-gating:** mcm_compress resets _recall_done for post-compression recall enforcement
 - ✅ **Startup prompt:** mcm_startup tells agent to call get_session() first
-- ✅ **store.py:** create_if_missing=False — fails loudly on missing DB
-- ✅ **Bootstrap fixes:** coordinates.py + session_start.py fail loudly on unreachable DB
+- ✅ **Architecture:** mcp.py is a thin adapter — delegates to bootstrap/coordinates.py for DB resolution and CoordinateStore for search
 
 ### Next
 - Wave 3: Adapters (opencode.js, claude-code.py, cursor.py, generic.py)
 - Wave 1.5 live: Test against real MCP client
+- Explore equivalent MCM tool replacement (match CommandCode native explore)
