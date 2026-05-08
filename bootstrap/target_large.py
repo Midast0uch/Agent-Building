@@ -171,41 +171,22 @@ class Store:
                 setattr(product, key, value)
         return product
 
-    def search_products(self, query: str, category: str | None = None, sort_by: str | None = None, descending: bool = False) -> list[Product]:
-        """Search products by text query, optionally filtered by category.
-        
-        Args:
-            query: Search query string
-            category: Optional category filter
-            sort_by: Sort by 'name', 'price', or 'relevance' (default None, no sorting)
-            descending: If True, sort in descending order (default False)
-        """
+    def search_products(self, query: str, category: str | None = None, sort_by: str = 'relevance', descending: bool = False) -> list[Product]:
+        """Search products by text query, optionally filtered by category and sorted."""
         results = []
         for product in self._products.values():
             if category and product.category.lower() != category.lower():
                 continue
             if product.matches_query(query):
                 results.append(product)
-        
-        # Apply sorting if requested
-        if sort_by:
-            if sort_by == 'name':
-                results.sort(key=lambda p: p.name.lower(), reverse=descending)
-            elif sort_by == 'price':
-                results.sort(key=lambda p: p.price, reverse=descending)
-            elif sort_by == 'relevance':
-                # Sort by relevance: products with query in name first, then description, then tags
-                def relevance_key(p: Product) -> tuple[int, str]:
-                    q = query.lower()
-                    if q in p.name.lower():
-                        return (0, p.name.lower())
-                    elif q in p.description.lower():
-                        return (1, p.name.lower())
-                    elif q in p.tags:
-                        return (2, p.name.lower())
-                    return (3, p.name.lower())
-                results.sort(key=relevance_key, reverse=descending)
-        
+        # Sort results
+        if sort_by == 'name':
+            results.sort(key=lambda p: p.name.lower(), reverse=descending)
+        elif sort_by == 'price':
+            results.sort(key=lambda p: p.price, reverse=descending)
+        else:
+            # relevance: sort by match quality (exact matches first)
+            results.sort(key=lambda p: (0 if p.name.lower() == query.lower() else 1, p.name.lower()), reverse=descending)
         return results
 
     def get_products_by_category(self, category: str) -> list[Product]:

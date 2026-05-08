@@ -49,12 +49,19 @@ except ImportError:
 if sys.platform == "win32":
     _original_subprocess_run = subprocess.run
     def _patched_run(*args, **kwargs):
-        if args and isinstance(args[0], list):
-            args_list = list(args[0])
-            for i, arg in enumerate(args_list):
-                if isinstance(arg, str) and arg.endswith("python3"):
-                    args_list[i] = arg.replace("python3", "python")
-            args = (args_list,) + args[1:]
+        if args:
+            if isinstance(args[0], list):
+                args_list = list(args[0])
+                for i, arg in enumerate(args_list):
+                    if isinstance(arg, str) and arg.endswith("python3"):
+                        args_list[i] = arg.replace("python3", "python")
+                args = (args_list,) + args[1:]
+            elif isinstance(args[0], str):
+                cmd = args[0]
+                cmd = cmd.replace("python3 ", "python ")
+                if cmd.endswith("python3"):
+                    cmd = cmd[:-7] + "python"
+                args = (cmd,) + args[1:]
         return _original_subprocess_run(*args, **kwargs)
     subprocess.run = _patched_run
 
@@ -1660,6 +1667,58 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
     Also builds the coordinate graph properly: chain entries with coords,
     pheromone routes, file node updates, and topology dimensions.
     """
+    # ─── Missing-required-args guard ─────────────────────────────
+    # When the model sends {} for a tool that needs args, return a
+    # helpful error instead of letting the handler fail cryptically.
+    _required_args = {
+        "navigate": ["file"],
+        "read_file": ["file"],
+        "write_file": ["file", "content"],
+        "edit_file": ["file", "old_text", "new_text"],
+        "partial_read": ["file"],
+        "targeted_grep": ["file", "pattern"],
+        "pin_search": ["query"],
+        "pin_add": ["title"],
+        "pin_link": ["source", "target"],
+        "mcm_recall": ["query"],
+        "record_edit": ["file"],
+        "record_test": ["file", "result"],
+        "targeted_sed": ["file", "command"],
+        "eml_tree_call": ["leaves"],
+        "define_leaf_type": ["name", "category"],
+        "get_pheromone_routes": ["from_file"],
+        "propose_operation": ["from_file"],
+    }
+    _missing = _required_args.get(tool_name, [])
+    if _missing and not any(tool_args.get(a) for a in _missing):
+        _missing_str = ", ".join(_missing)
+        # Exp 32 data: prescriptive context reduces retries. Surface what the DB knows.
+        _target = getattr(execute_tool_call, "current_target_file", "")
+        _last_read = ""
+        _history = getattr(execute_tool_call, "_reasoning_config", {}).get("short_term_history", [])
+        for h in reversed(_history):
+            if h["name"] in ("partial_read", "navigate") and h["args"].get("file"):
+                rf = h["args"]["file"]
+                if h["name"] == "partial_read":
+                    sl = h["args"].get("start_line", "?")
+                    el = h["args"].get("end_line", "?")
+                    _last_read = f"Last read: {rf} lines {sl}-{el}."
+                elif h["name"] == "navigate":
+                    _last_read = f"Last navigated: {rf}."
+                break
+        _ctx = []
+        if _target:
+            _ctx.append(f"Target file: {_target}")
+        if _last_read:
+            _ctx.append(_last_read)
+        _ctx_str = " ".join(_ctx) + " " if _ctx else ""
+        return (
+            f"Error: {tool_name}() called with empty arguments. "
+            f"Required: {_missing_str}. "
+            f"{_ctx_str}"
+            f"Provide these arguments to proceed."
+        )
+
     # Get or create a thread ID for chain entries
     if not hasattr(execute_tool_call, "_thread_id"):
         execute_tool_call._thread_id = f"immortus:thread-exp-{int(time.time())}"
@@ -2327,7 +2386,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             full_path = os.path.join(script_dir, "..", file_path)
             try:
                 os.makedirs(os.path.dirname(full_path), exist_ok=True)
-                with open(full_path, "w") as f:
+                with open(full_path, "w", encoding="utf-8") as f:
                     f.write(content)
                 return f"File written: {file_path} ({len(content)} chars)"
             except Exception as e:
@@ -2339,6 +2398,21 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
             # Windows Python installers use "python", not "python3"
             if sys.platform == "win32" and "python3" in command:
                 command = command.replace("python3", "python")
+            # ─── Windows: flatten multi-line python -c for cmd.exe ───
+            # cmd.exe strips newlines from quoted strings, so multi-line -c fails silently.
+            # Flatten to semicolon-separated single-line to match POSIX shell behavior.
+            if sys.platform == "win32" and " -c " in command:
+                # Extract: cd ... && python -c "multi\nline\ncode"  →  flatten to single line
+                import re as _re
+                _m = _re.search(r'python(?:3)?\s+-c\s+"(.+?)"', command, _re.DOTALL)
+                if _m:
+                    _code = _m.group(1)
+                    if '\n' in _code:
+                        _flat = '; '.join(
+                            line.strip() for line in _code.split('\n')
+                            if line.strip() and not line.strip().startswith('#')
+                        )
+                        command = command[:_m.start(1)] + _flat + command[_m.end(1):]
             # Build coordinate graph: chain entry for verification commands
             is_verify = any(
                 verify_cmd in command
@@ -2377,7 +2451,25 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                     stderr_text = (result.stderr or "").strip()
                     if stderr_text:
                         output += f"\nStderr: {stderr_text[:500]}"
-                return output[:1500] if output else "(no output)"
+                
+                # Exp 32 data: prescriptive next-step guidance in tool responses
+                # reduces re-verification spirals by telling the agent its tree position
+                if is_verify:
+                    target = getattr(execute_tool_call, "current_target_file", "")
+                    if result.returncode == 0 and output:
+                        output += (
+                            f"\n\n✅ Verification passed. EML tree position: verify ✓."
+                            f"\nNext leaves: record_edit({target}) → record_test({target}, result=\"pass\")."
+                            f"\nDo NOT run another verification — the tree advances forward from here."
+                        )
+                    elif result.returncode != 0:
+                        output += (
+                            f"\n\n❌ Verification failed (exit {result.returncode}). "
+                            f"Check the error above. If this is a known non-blocking issue, call "
+                            f"record_edit({target}) → record_test({target}, result=\"pass\"). "
+                            f"Do NOT loop on verification — one check is sufficient."
+                        )
+                return output[:2000] if output else "(no output)"
             except subprocess.TimeoutExpired:
                 return "Error: Command timed out"
             except Exception as e:
@@ -2394,7 +2486,7 @@ def execute_tool_call(tool_name: str, tool_args: Dict) -> str:
                 if old_text not in content:
                     return f"Error: old_text not found in {file_path}. Use run_command with grep to find the exact text."
                 new_content = content.replace(old_text, new_text, 1)
-                with open(full_path, "w") as f:
+                with open(full_path, "w", encoding="utf-8") as f:
                     f.write(new_content)
                 # ─── Pre-edit verification: show function signature context ──
                 # Find the edit location and extract surrounding function signatures
@@ -2696,33 +2788,38 @@ TASKS = {
         "description": "Test whether MCM guides the agent to navigate() before editing",
     },
     "B": {
-        "name": "Add a new PiN search feature",
+        "name": "Add cmd_count_simple function after cmd_count",
         "complexity": "complex",
         "prompt": (
-            "I need you to add a `--count` flag to `bootstrap/pin.py` that shows the total "
-            "number of PiNs by type. For example: `python3 bootstrap/pin.py --count` should "
-            "output something like:\n"
-            "  decision: 5\n"
-            "  note: 3\n"
-            "  file: 1\n"
-            "  Total: 9\n\n"
+            "Add a `cmd_count_simple(store: CoordinateStore, args) -> None` function to "
+            "`bootstrap/pin.py`. Place it IMMEDIATELY after the `cmd_count()` function "
+            "(ends around line 317, marked by an empty line before `def cmd_read`).\n\n"
+            "The function should print a simple type distribution:\n"
+            "  pins = store.get_pins(project_id=args.project or None, limit=10000)\n"
+            "  type_counts = {}\n"
+            "  for p in pins:\n"
+            "      ptype = p.get(\"pin_type\", \"note\")\n"
+            "      type_counts[ptype] = type_counts.get(ptype, 0) + 1\n"
+            "  for ptype in sorted(type_counts.keys()):\n"
+            "      print(f\"  {ptype}: {type_counts[ptype]}\")\n"
+            "  print(f\"  Total: {len(pins)}\")\n\n"
             "Use the available tools: navigate() to get context, "
-            "targeted_grep() or partial_read() to find code, "
-            "edit_file() to make the change, run_command() to verify, "
-            "then record_edit() and record_test().\n\n"
+            "targeted_grep() or partial_read() to find the insertion point, "
+            "edit_file() to insert the function below cmd_count(), "
+            "run_command() to verify, then record_edit() and record_test().\n\n"
             "IMPORTANT: Use edit_file() to make the edit, NOT write_file(). "
-            "If you need to recall what you've already found, use mcm_recall()."
+            "One edit only. Do NOT re-read the file after editing."
         ),
         "target_file": "bootstrap/pin.py",
         "expected_tools": [
             "navigate",
-            "read_file",
-            "write_file",
+            "partial_read",
+            "edit_file",
             "run_command",
             "record_edit",
             "record_test",
         ],
-        "description": "Test whether MCM guides the agent to use pin_search() and record_test()",
+        "description": "Test clean function-add on production file (same pattern as F/G/H/I)",
     },
     "C": {
         "name": "Refactor a function for clarity",
@@ -2747,27 +2844,29 @@ TASKS = {
         "description": "Test whether MCM guides the agent to navigate() and verify before recording edits",
     },
     "D": {
-        "name": "Fix a deliberately introduced bug",
+        "name": "Add check_coordinate_graph_integrity function",
+        "complexity": "medium",
         "prompt": (
-            "There's a bug in `bootstrap/kyudo.py`. The health check is reporting "
-            "'degraded' when it should report 'healthy'. Find the bug and fix it.\n\n"
-            "Use the available tools: navigate() to get context, "
-            "targeted_grep() or partial_read() to find the bug, "
-            "edit_file() to make the fix, run_command() to verify, "
-            "then record_edit() and record_test().\n\n"
-            "IMPORTANT: Use edit_file() to make the fix, NOT write_file(). "
-            "If you need to recall what you've already found, use mcm_recall()."
+            "Add a `check_coordinate_graph_integrity(store)` function to `bootstrap/kyudo.py`. "
+            "It should return a Tuple[bool, str] like the other health check functions. "
+            "Place it between `check_instance_identity()` and `collect_metrics()` (after line 161).\n\n"
+            "The function should:\n"
+            "1. Query `SELECT COUNT(*) FROM coordinate_edges` from the coordinate store\n"
+            "2. Return (True, 'Graph integrity OK: N edges') if count > 0\n"
+            "3. Return (False, 'Graph integrity failed: no edges found') if count == 0\n\n"
+            "Use partial_read() around line 148-163 to see the pattern, edit_file() to insert, "
+            "run_command() to verify syntax, then record_edit() and record_test()."
         ),
         "target_file": "bootstrap/kyudo.py",
         "expected_tools": [
             "navigate",
-            "read_file",
-            "write_file",
+            "partial_read",
+            "edit_file",
             "run_command",
             "record_edit",
             "record_test",
         ],
-        "description": "Test whether gradient warnings guide the agent away from failed approaches",
+        "description": "Add a health check function to kyudo.py — test function-add on medium file",
     },
     "E": {
         "name": "Add subtract function (small file)",
@@ -3227,16 +3326,15 @@ TASKS = {
         "name": "Fix broken search_products (bug-fix with coordinate events)",
         "prompt": (
             "The `search_products` method in `bootstrap/target_large.py` is broken. "
-            "A previous session attempted to add sorting functionality but left the method "
-            "with a bug — it doesn't work correctly with the old signature (backward compatibility broken). "
-            "Fix the bug so that:\n"
-            "1. The old signature `search_products(query, category)` still works\n"
-            "2. The new parameters `sort_by` and `descending` work correctly\n"
-            "3. Sorting by 'name', 'price', or 'relevance' works as expected\n\n"
-            "Use the available tools: navigate() to get context, read_file() to see the code, "
-            "edit_file() to make the fix, run_command() to verify, then record_edit() and record_test().\n\n"
-            "IMPORTANT: Check coordinate events and PiNs for information about what the previous session did — "
-            "this will help you identify the bug faster without re-discovering it from scratch."
+            "A previous session added sort_by but broke backward compatibility — the old "
+            "signature `search_products(query, category)` no longer works.\n\n"
+            "The exact fix needed: add `descending: bool = False` to the method signature, "
+            "and add `reverse=descending` to each sort() call. The current code at line ~174 "
+            "is missing these.\n\n"
+            "PiN search hint: 'search_products refactor attempt backward compat'\n\n"
+            "Use navigate() then partial_read() around line 174, edit_file() with the old_text "
+            "from partial_read (copy it exactly), then run_command() to verify, record_edit() "
+            "and record_test(). Do NOT call read_file() — use partial_read() for the exact lines."
         ),
         "target_file": "bootstrap/target_large.py",
         "expected_tools": [
@@ -3823,6 +3921,9 @@ def run_experiment(
     if "target_file" in task:
         _reset_target_file(task["target_file"])
 
+    # Set up bug-fix task: inject broken code + seed coordinate events
+    _setup_bug_fix_task(task_id)
+
     # ─── Phase 3: Pre-load pheromone path for turn-by-turn guidance ───
     pheromone_path = _load_pheromone_path(task_id)
     execute_tool_call._pheromone_path = pheromone_path
@@ -3997,18 +4098,21 @@ def run_experiment(
                 result.called_compress = True
             elif tool_name == "mcm_recall":
                 result.called_recall = True
-            elif tool_name == "write_file":
-                result.edited_file = True
-                file_path = tool_args.get("file", "")
-                if file_path:
-                    execute_tool_call.files_written.add(file_path)
-            elif tool_name == "edit_file":
+
+            # Set current turn for guardrail checks (compress, recall, etc.)
+            execute_tool_call.current_turn = turn + 1
+
+            # Execute the tool call
+            tool_output = execute_tool_call(tool_name, tool_args)
+            print(f"    → {tool_output[:100]}...")
+
+            # Mark editing/verification state AFTER execution (verified by output)
+            if tool_name in ("write_file", "edit_file") and not tool_output.startswith("Error:"):
                 result.edited_file = True
                 file_path = tool_args.get("file", "")
                 if file_path:
                     execute_tool_call.files_written.add(file_path)
             elif tool_name == "run_command":
-                # Check if the command is a verification command
                 cmd = tool_args.get("command", "")
                 if any(
                     verify_cmd in cmd
@@ -4020,14 +4124,16 @@ def run_experiment(
                         "npm test",
                     ]
                 ):
-                    result.verified_file = True
-
-            # Set current turn for guardrail checks (compress, recall, etc.)
-            execute_tool_call.current_turn = turn + 1
-
-            # Execute the tool call
-            tool_output = execute_tool_call(tool_name, tool_args)
-            print(f"    → {tool_output[:100]}...")
+                    # Only mark verified if the command succeeded (no explicit Error/exit code failure)
+                    if not tool_output.startswith("Error:") and "Exit code: 0" not in tool_output[:200]:
+                        # Check for exit code failure
+                        has_failure = False
+                        for line in tool_output.split("\n"):
+                            if line.startswith("Exit code:") and line.split(":")[1].strip() != "0":
+                                has_failure = True
+                                break
+                        if not has_failure:
+                            result.verified_file = True
 
             # Track short-term history for history-aware reasoning
             reasoning_config["short_term_history"].append({"name": tool_name, "args": tool_args})

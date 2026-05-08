@@ -160,6 +160,21 @@ def check_instance_identity(store: CoordinateStore) -> Tuple[bool, str]:
         return False, f"Instance identity check error: {str(e)}"
 
 
+def check_coordinate_graph_integrity(store: CoordinateStore) -> Tuple[bool, str]:
+    """Check coordinate graph edges exist"""
+    try:
+        conn = store.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM coordinate_edges")
+        count = cursor.fetchone()[0]
+        conn.close()
+        if count == 0:
+            return False, "Graph integrity failed: no edges found"
+        return True, f"Graph integrity OK: {count} edges"
+    except Exception as e:
+        return False, f"Graph integrity check error: {str(e)}"
+
+
 def collect_metrics(store: CoordinateStore) -> Dict[str, Any]:
     """Collect system metrics"""
     return store.get_metrics()

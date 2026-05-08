@@ -33,7 +33,7 @@ _LOCAL_DB = os.path.join(
 def _resolve_coordinates_db():
     """Resolve the active coordinates database path.
     If the WSL junction target is unreachable, use the local backup.
-    Otherwise use the junction path (original).
+    NEVER silently returns an unreachable path — fails loudly instead.
     """
     if os.path.islink(_db_path) or _db_path.lower().endswith('.db'):
         # Try the original path first (handles WSL junctions gracefully)
@@ -46,7 +46,10 @@ def _resolve_coordinates_db():
             pass
     if os.path.exists(_LOCAL_DB):
         return _LOCAL_DB
-    return _db_path
+    raise FileNotFoundError(
+        f"Primary DB unreachable ({_db_path}) and no local fallback exists ({_LOCAL_DB}). "
+        f"Is WSL running? Run 'wsl echo ok' to check."
+    )
 
 COORDINATES_DB = _resolve_coordinates_db()
 

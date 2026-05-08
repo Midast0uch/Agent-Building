@@ -1609,8 +1609,13 @@ RECALL → EXPLORE → LOCATE → READ → INTEGRITY → EDIT → VERIFY
 - A5: `submit_plan` MCP tool — plan validation + batch execution
 - A4: NBL `tree_stage` encoding — position 34, `set_tree_stage()` in wrapper
 - A6: Instant replay — `suggest_instant_replay()` in events.py + `replay_task` tool
+- Wave 2.3: `knowledge.py` `_score_pin` → coordinate-aware (recency +12, file_confidence +8, edit_freq +5, permanent +3)
+- Wave 2.4: `knowledge.py` `search_memory` confirmed primary (docstring updated)
+- Wave 2.5: `events.py` missing-args recovery — auto-store `file_hash` in record(), auto-infer `covers_files` in record_test()
+- `lifecycle.py` tree_state column auto-create + load try/except
+- Integration test: 21/21 PASS (rerun after Wave 2.3-2.5)
 
-**Next steps:** Wave 2.3-2.5 (knowledge rewrite, missing-args recovery) OR Wave 3 (adapters)
+**Next steps:** Wave 3 (adapters — opencode.js, claude-code.py, cursor.py, generic.py) OR Wave 1.5 live (test against real MCP client)
 **Branch:** `phase5-eml-tree` in `C:\Users\midas\mcm-sdk-phase5`
-**Commit:** `11aa7d1` (Wave 2: Cache + submit_plan + NBL tree_stage + instant replay)
+**Commit:** `397fa84` (Wave 2.3-2.5: knowledge scoring + events recovery + lifecycle fix)
 

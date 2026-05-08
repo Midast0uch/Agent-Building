@@ -1,0 +1,9 @@
+Wave 2: Cache + submit_plan + NBL tree_stage + instant replay
+
+- 2.1: CachedCoordinateStore (ResponseCache with TTL, invalidation)
+- 2.2: MCMClient + mcp.py cache integration (check before dispatch, save after)
+- A5: submit_plan tool — validate plan against tree grammar, execute atomically
+- A4: NBL tree_stage encoding — position 34, set_tree_stage() after each advance
+- A6: Instant replay — suggest_instant_replay() in events.py, replay_task tool
+
+Co-authored-by: CommandCodeBot <noreply@commandcode.ai>

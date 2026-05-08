@@ -1,9 +1,89 @@
-# MCM Protocol — AGENT Workspace
+# MCM-EML — AGENT Workspace
 
-## Active Database
-- **Path:** `data/databases/coordinates.db.local` (local copy, not WSL junction)
-- **Schema:** 13+ tables — landmarks, graph_edges, experiment_runs, leaf_types, memory_chain, code_events, coordinate_path, etc.
-- **Key tables for analysis:** `experiment_runs` (all experiment results with EML trees), `graph_edges` (pheromone trail weights), `leaf_types` (dynamic leaf node registry)
+## MCM-EML MCP Server (Phase 5)
+
+### Registration (Command Code / Generic MCP Client)
+
+```json
+{
+  "mcpServers": {
+    "MCM-EML": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp"],
+      "cwd": "/path/to/your/project",
+      "env": {
+        "MCM_DB_PATH": "/path/to/your/project/data/databases/coordinates.db"
+      }
+    }
+  }
+}
+```
+
+For this workspace:
+```json
+{
+  "mcpServers": {
+    "MCM-EML": {
+      "command": "python",
+      "args": ["-m", "mcm.mcp", "--db", "C:/Users/midas/AGENT/data/databases/coordinates.db"],
+      "cwd": "C:/Users/midas/AGENT"
+    }
+  }
+}
+```
+
+### Database Path Resolution Priority
+1. `MCM_DB_PATH` environment variable (strongest signal)
+2. `--db` CLI argument
+3. Project-relative discovery (`data/databases/coordinates.db`, `../data/databases/coordinates.db`, `.commandcode/coordinates.db`)
+4. **Fails loudly** if no database found — never silently creates a new one
+
+### Active Database
+- **Path:** `data/databases/coordinates.db` (primary, may be WSL junction)
+- **Fallback:** `data/databases/coordinates.db.local` (if WSL junction unreachable)
+- **Schema:** 16+ tables — landmarks, graph_edges, experiment_runs, leaf_types, memory_chain, code_events, coordinate_path, sessions, pins, checkpoints, etc.
+
+## Phase 5 Implementation Status (2026-05-07)
+
+### Completed
+- ✅ Wave 1.1: EML tree protocol (`protocols/tree.py`, 450 lines)
+- ✅ Wave 1.2-1.4: Dispatch wrapper integrated in `mcp.py`
+- ✅ Wave 1.5-1.9: topology.py, events.py, lifecycle.py protocol methods
+- ✅ Wave 1.10: Tree state persistence (save/load_tree_state)
+- ✅ A1: Medium-file read_file redirection (>50 lines → topology)
+- ✅ A2: Re-edit path after failed verify / record_test(fail)
+- ✅ A3: record_edit prerequisite before record_test → TERMINAL
+- ✅ A7: python3 → python Windows translation in run_command
+- ✅ Wave 2.1-2.5: Cache, submit_plan, NBL tree_stage, instant replay, knowledge scoring
+- ✅ Wave 1.5 integration test: 25/25 PASS → 21/21 PASS
+- ✅ DB path resolution fix: MCM_DB_PATH env var + project discovery
+- ✅ Startup prompt: mcm_startup tells agent to call get_session() first
+- ✅ store.py create_if_missing=False — fails loudly on missing DB
+- ✅ bootstrap coordinates.py — fails loudly on unreachable DB
+- ✅ bootstrap session_start.py — fails loudly on unreachable DB
+
+### Next
+- Wave 3: Adapters (opencode.js, claude-code.py, cursor.py, generic.py)
+- Wave 1.5 live: Test against real MCP client
+
+## MCM-EML Tools (14 tools)
+
+| Tool | Leaf | Purpose |
+|------|------|---------|
+| get_session | RECALL | Query DB: NBL state, session history, recording compliance |
+| navigate | EXPLORE | File topology, function map, pheromone routes |
+| record_edit | RECORD | Record file edit in DB. Call immediately after every edit. |
+| record_create | RECORD | Record file creation |
+| record_test | RECORD | Record test result. "pass" marks tree TERMINAL. |
+| pin_add | — | Persist decisions, patterns, knowledge |
+| pin_search | RECALL | Search PiNs by query |
+| pin_list | — | List existing PiNs |
+| mcm_compress | — | Save checkpoint. Call when context >80%. |
+| mcm_recall | RECALL | Recover context after compression |
+| health_check | — | Full coordinate database health check |
+| run_command | VERIFY | Run shell command. python3→python on Windows. ONE verify is enough. |
+| read_file | READ | Read file. >50 lines: returns topology + truncated view. |
+| submit_plan | — | Submit complete execution plan for atomic batch execution |
 
 ## Experiment Harness
 - **Entry point:** `bootstrap/experiment.py`
@@ -12,36 +92,23 @@
 - **System prompts:** `full`, `medium`, `minimal`, `workflow`, `prescriptive`, `reasoning`, `eml`
 - **Three config modes:** `--optimized` (single), `--refined` (3 reps + stats), `--batch` (multi-task/multi-model)
 
-## Bootstrap MCP Server (optional integration)
-- **Location:** `~/.opencode/mcp-server/index.js`
-- **Transport:** stdio (MCP SDK v2)
-- **15 tools** including get_session, navigate, pin_add, mcm_compress, etc.
-- **Register in Command Code:** Use `/mcp` to add
-- **Command:** `node C:\Users\midas\.opencode\mcp-server\index.js`
-- **Guard:** Only activates for AGENT workspace (checks WORKSPACE_ROOT)
-
 ## Key Files
-- `bootstrap/coordinates.py` — CoordinateStore (3132 lines, all SQLite operations)
+- `bootstrap/coordinates.py` — CoordinateStore (SQLite operations)
 - `bootstrap/session_start.py` — IRIS entry point (NBL generation, KYUDO health gate)
-- `bootstrap/experiment.py` — EML experiment harness (self-contained, direct API calls)
+- `bootstrap/experiment.py` — EML experiment harness
 - `bootstrap/eml_harness.py` — Core EML tree engine
 - `bootstrap/mcm_eml_bridge.py` — JSON ↔ EML converter
-- `bootstrap/eml_evolution_engine.py` — Dynamic leaf type evolution
-- `bootstrap/reasoning/` — ReasoningEngine with 5 injection modules
-- `bootstrap/mcm_protocol/behavior_primitives.json` — Single source of truth for behavior config
-- `SESSION_PHEROMONE_PHASE3.md` — Latest session documentation
+- `AGENT.md` — Agent workflow instructions for MCM-EML
+- `data/experiments/MCM_SDK_IMPROVEMENT_PLAN.md` — Phase 5 implementation plan
+
+## SDK Source
+- **Location:** `C:\Users\midas\mcm-sdk-phase5\mcm\`
+- **Branch:** `phase5-eml-tree`
+- **Key files for debugging:** `mcp.py`, `store.py`, `protocols/tree.py`, `client.py`
 
 ## EML Roadmap Status
 - ✅ Phase 1: Pattern Detection & Guidance
 - ✅ Phase 2: DB Persistence (experiment_runs.eml_tree column)
-- ✅ Phase 3: Pheromone Routing (turn-by-turn nudges + post-run trail updates)
-- 🔄 Phase 4: Gradient Optimization (EMLSymbolicRegressor stub, needs training loop)
-
-## Experiment Results Snapshot (2026-05-05)
-- **Simple tasks (E, I, S):** 28/30 completion (93%), avg 9.1 turns, 48K tokens
-- **Refactors (T, V):** 1/4 completion (25%), avg 13.5 turns, 83K tokens
-
-## Working Directory
-- `bootstrap/target_small.py`, `target_medium.py`, `target_large.py` — test targets
-- ALWAYS use `_reset_target_file()` before experiment runs to ensure clean baselines
-- HEAD commit `01f941f` has clean baselines (`git checkout HEAD -- target_*.py`)
+- ✅ Phase 3: Pheromone Routing
+- ✅ Phase 4: Gradient Optimization
+- 🔄 Phase 5: EML Tree Protocol + MCP Server (in progress)

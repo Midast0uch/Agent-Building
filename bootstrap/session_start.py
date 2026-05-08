@@ -40,6 +40,9 @@ try:
 except (sqlite3.OperationalError, OSError):
     if os.path.exists(_LOCAL_PATH):
         DATABASE_PATH = _LOCAL_PATH
+    else:
+        print(f"""ERROR: Cannot connect to {_DB_PATH}. No local fallback exists ({_LOCAL_PATH}). Is WSL running?""")
+        sys.exit(1)
 os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
 
 SESSION_EDITS_CACHE = os.path.join(script_dir, "..", ".session_edits_cache.json")
@@ -293,16 +296,24 @@ def _encode_3digit(val1: float, val2: float, val3: float) -> List[int]:
     ]
 
 
-def log(message: str):
-    """Log message with timestamp, silently ignoring write failures"""
+def log(message: str, level: str = "INFO"):
+    """Log message with timestamp and log level, silently ignoring write failures.
+
+    Args:
+        message: The log message to record
+        level: Log level — one of INFO, WARNING, ERROR (default: INFO)
+    """
     try:
+        level = level.upper()
+        if level not in ("INFO", "WARNING", "ERROR"):
+            level = "INFO"
         timestamp = datetime.now().isoformat()
         log_path = os.path.join(script_dir, "..", "data", "iris.log")
         log_dir = os.path.dirname(log_path)
         if log_dir:
             os.makedirs(log_dir, exist_ok=True)
         with open(log_path, "a") as f:
-            f.write(f"[{timestamp}] {message}\n")
+            f.write(f"[{timestamp}] [{level}] {message}\n")
     except (OSError, IOError):
         # Silently ignore log write failures — logging should never crash the system
         pass

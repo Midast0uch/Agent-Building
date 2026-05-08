@@ -1,0 +1,76 @@
+{
+  "task_id": "D",
+  "task_name": "Fix a deliberately introduced bug",
+  "param_name": "baseline",
+  "param_value": "default",
+  "model": "deepseek-v4-flash",
+  "reasoning_mode": "smart",
+  "timestamp": "2026-05-06T11:59:21.016938",
+  "navigate_rate": 1.0,
+  "verify_rate": 1.0,
+  "compress_rate": 0.0,
+  "recall_rate": 0.0,
+  "completion": false,
+  "edited_file": false,
+  "verified_file": false,
+  "total_input_tokens": 24962,
+  "total_output_tokens": 1444,
+  "total_reasoning_tokens": 1022,
+  "turns": 5,
+  "tool_calls": [
+    {
+      "name": "navigate",
+      "args": {
+        "file": "bootstrap/kyudo.py"
+      },
+      "turn": 1
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 205,
+        "end_line": 260
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 1,
+        "end_line": 32
+      },
+      "turn": 2
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 244,
+        "end_line": 290
+      },
+      "turn": 3
+    },
+    {
+      "name": "partial_read",
+      "args": {
+        "file": "bootstrap/kyudo.py",
+        "start_line": 163,
+        "end_line": 204
+      },
+      "turn": 4
+    },
+    {
+      "name": "partial_read",
+      "args": {},
+      "turn": 4
+    }
+  ],
+  "quality_syntax": false,
+  "quality_functional": false,
+  "quality_backward_compat": false,
+  "quality_details": "",
+  "escalation_detected": false,
+  "escalation_turn": 0
+}

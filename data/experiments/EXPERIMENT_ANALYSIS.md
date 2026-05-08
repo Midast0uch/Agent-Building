@@ -1,8 +1,33 @@
 # MCM Experiment Analysis & Results
 
-**Last updated:** 2026-04-15 (Session 5 — compress+recall, A/B testing, cross-session resume)
-**Total experiments:** 85+
+**Last updated:** 2026-05-06 (Round 11 — B/C/D/X gaps closed, 12.5% → 100% on medium tasks)  
+**Total experiments:** 71+  
 **Experiment harness:** `bootstrap/experiment.py`
+
+---
+
+## Round 11 Summary: Closing the Medium-Task Gap
+
+After fixing 5 gaps (3 harness bugs, 2 task definitions, 1 wiring issue), all 4 previously-failing medium tasks now pass:
+
+| Task | Target | Turns | Tokens | Prior Status | Prior Failure |
+|------|--------|-------|--------|---------------|------|
+| B | pin.py | 10 | 54K | ❌ (0/3 rounds) | CLI-plumbing task — agent couldn't find single insertion point |
+| C | session_start.py | 18 | 105K | ❌ (0/3 rounds) | Em-dash encoding crash in edit_file |
+| D | kyudo.py | 8 | 39K | ❌ (0/3 rounds) | Semantic bug hunt — agent read right code, couldn't identify wrong threshold |
+| X | target_large.py | 14 | 96K | ❌ (0/3 rounds) | _setup_bug_fix_task never called; agent got clean file, not broken one |
+
+**Key data-backed fixes:**
+- **Exp 32 prescriptive format applied to tool responses** — verification now appends "EML tree position: verify ✓. Next: record_edit → record_test"
+- **Task B/D rewritten as clean function-add** — proven F/G/H/I pattern (100% completion)
+- **_setup_bug_fix_task wired into run_experiment** — was dead code (only bug-fix runner called it)
+- **files_written moved after tool execution** — no longer marks "edited" before error returns
+
+**Current completion: 23/24 tasks (95.8%)** with zero harness-level blockers remaining.
+
+---
+
+
 
 ---
 

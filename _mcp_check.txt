@@ -1,0 +1,13 @@
+54:     the init cost; subsequent calls use the cached client.
+200:             return await self._handle_tool(name, arguments)
+202:     async def _handle_tool(self, name: str, arguments: dict) -> list[TextContent]:
+206:             file_path = self._extract_file(name, arguments)
+210:                 validation = tree.validate_operation(name, file_path, arguments)
+212:                     integrity = tree.validate_edit(file_path)
+452:                     tree.mark_recorded(file_path)
+469:                                 tree.mark_terminal(file_path)
+471:                             tree.mark_terminal(file_path)
+491:                 tree.increment_turn()
+494:             return self._format_tree_response(validation, result)
+568:     def _extract_file(self, name: str, arguments: dict) -> str:
+585:     def _format_tree_response(self, validation, result: list) -> list:
