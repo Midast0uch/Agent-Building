@@ -31,25 +31,76 @@ _LOCAL_DB = os.path.join(
 )
 
 def _resolve_coordinates_db():
-    """Resolve the active coordinates database path.
-    If the WSL junction target is unreachable, use the local backup.
-    NEVER silently returns an unreachable path — fails loudly instead.
+    """Resolve the active coordinates database path. Platform-agnostic.
+
+    Priority:
+    1. Try default _db_path (data/databases/coordinates.db)
+    2. Try _LOCAL_DB fallback (data/databases/coordinates.db.local)
+    3. Walk up from cwd to find project root (AGENT.md or bootstrap/),
+       then check standard locations: data/databases/, bootstrap/, .commandcode/
+    4. If multiple DBs found, pick latest by mtime
+    5. Auto-create at {project_root}/data/databases/coordinates.db
     """
-    if os.path.islink(_db_path) or _db_path.lower().endswith('.db'):
-        # Try the original path first (handles WSL junctions gracefully)
-        try:
-            import sqlite3
+    # 1. Try default path (handles WSL junctions gracefully)
+    try:
+        import sqlite3
+        if os.path.exists(_db_path):
             conn = sqlite3.connect(_db_path, timeout=5)
             conn.close()
-            return _db_path
-        except (sqlite3.OperationalError, OSError):
-            pass
+            return os.path.abspath(_db_path)
+    except (sqlite3.OperationalError, OSError):
+        pass
+
+    # 2. Try local fallback
     if os.path.exists(_LOCAL_DB):
         return _LOCAL_DB
-    raise FileNotFoundError(
-        f"Primary DB unreachable ({_db_path}) and no local fallback exists ({_LOCAL_DB}). "
-        f"Is WSL running? Run 'wsl echo ok' to check."
-    )
+
+    # 3. Walk up from cwd to find project root
+    cwd = os.getcwd()
+    home = os.path.expanduser("~")
+    project_root = cwd
+    current = cwd
+    for _ in range(10):
+        if os.path.isfile(os.path.join(current, "AGENT.md")) or \
+           os.path.isdir(os.path.join(current, "bootstrap")):
+            project_root = current
+            break
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    else:
+        for candidate in [os.path.join(home, "AGENT"), os.path.join(home, "agent")]:
+            if os.path.isfile(os.path.join(candidate, "AGENT.md")) or \
+               os.path.isdir(os.path.join(candidate, "bootstrap")):
+                project_root = candidate
+                break
+
+    # 4. Search standard locations, pick latest by mtime
+    candidates = []
+    for root in [project_root, cwd]:
+        for subpath in [
+            os.path.join("data", "databases", "coordinates.db"),
+            os.path.join("bootstrap", "coordinates.db"),
+            os.path.join(".commandcode", "coordinates.db"),
+        ]:
+            candidate = os.path.abspath(os.path.join(root, subpath))
+            if os.path.isfile(candidate):
+                candidates.append((os.path.getmtime(candidate), candidate))
+    if candidates:
+        candidates.sort(reverse=True)
+        return candidates[0][1]
+
+    # 5. Auto-create at project root
+    db_dir = os.path.join(project_root, "data", "databases")
+    os.makedirs(db_dir, exist_ok=True)
+    db_path = os.path.join(db_dir, "coordinates.db")
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE IF NOT EXISTS _mcm_init (created_at TEXT)")
+    conn.execute("INSERT OR IGNORE INTO _mcm_init VALUES (datetime('now'))")
+    conn.commit()
+    conn.close()
+    return db_path
 
 COORDINATES_DB = _resolve_coordinates_db()
 
@@ -3200,6 +3251,74 @@ class CoordinateStore:
                     route_sql + "ORDER BY e.weight DESC LIMIT ?", (limit,)
                 ).fetchall()
         return [dict(r) for r in rows]
+
+    def grep_files(self, pattern: str, include_filter: str = "*",
+                   directory: str = None, limit: int = 100) -> List[Dict]:
+        """Run grep with topology enrichment from file_nodes.
+
+        Cross-references grep results with the file_nodes table to annotate
+        each match with its topology primitive and confidence score.
+        Falls back to raw grep output if the DB has no file_nodes yet.
+        """
+        import subprocess, fnmatch
+        search_dir = directory or os.getcwd()
+        try:
+            if os.name == "nt":
+                proc = subprocess.run(
+                    f'findstr /s /i /n /c:"{pattern}" "{search_dir}\\\\{include_filter}"',
+                    shell=True, capture_output=True, text=True, timeout=30)
+                raw = proc.stdout.strip()
+            else:
+                proc = subprocess.run(
+                    ["grep", "-rn", "-e", pattern, search_dir],
+                    capture_output=True, text=True, timeout=30)
+                raw = proc.stdout.strip()
+        except (subprocess.TimeoutExpired, Exception):
+            raw = ""
+
+        if not raw:
+            return []
+
+        results = []
+        seen_files = {}
+        for line in raw.split("\n")[:limit]:
+            parts = line.split(":", 2)
+            fp = parts[0] if len(parts) >= 2 else ""
+            text = parts[-1] if parts else line
+
+            if fp and fp not in seen_files:
+                seen_files[fp] = self.get_file_node(fp)
+            fnode = seen_files.get(fp, {}) or {}
+            results.append({
+                "file": fp,
+                "text": text[:200],
+                "confidence": fnode.get("confidence", 0),
+                "primitive": fnode.get("purpose", "unknown"),
+            })
+        return results
+
+    def glob_files(self, pattern: str, directory: str = None,
+                   limit: int = 50) -> List[Dict]:
+        """Glob files with topology enrichment from file_nodes.
+
+        Cross-references glob matches with file_nodes to return file list
+        sorted by topology confidence (descending). Files not yet in the DB
+        appear at the bottom with confidence=0.
+        """
+        import glob as _glob
+        search_dir = directory or os.getcwd()
+        matches = _glob.glob(os.path.join(search_dir, pattern), recursive=True)
+
+        results = []
+        for fp in matches[:limit]:
+            fnode = self.get_file_node(fp) or {}
+            results.append({
+                "file": fp,
+                "confidence": round(fnode.get("confidence", 0), 3),
+                "primitive": fnode.get("purpose", "unknown"),
+            })
+        results.sort(key=lambda x: x["confidence"], reverse=True)
+        return results
 
     def _compute_context_coords(self, permanent, session_count):
         """Compute context coordinate triple: [gate_progress, landmark_density, session_depth]."""
