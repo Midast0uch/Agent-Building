@@ -100,9 +100,9 @@ sequenceDiagram
     Note over Agent,DB: ── WORK LOOP ──
     Agent->>MCP: navigate("auth.py")
     MCP->>Tree: validate_operation("navigate", "auth.py")
-    Tree-->>MCP: allowed=True, prescriptive_next
+    Tree-->>MCP: allowed=True, spatial_context + temporal_context
     MCP->>MCP: dispatch → navigate handler
-    MCP-->>Agent: prescriptive_next + topology + function_map
+    MCP-->>Agent: spatial context + topology + function_map
 
     Agent->>MCP: edit_file("auth.py", ...)
     MCP->>Tree: validate_edit("auth.py") [integrity]
@@ -110,20 +110,26 @@ sequenceDiagram
     Tree-->>MCP: warning if mismatch (never blocks)
     MCP->>Tree: validate_operation("edit_file")
     MCP->>MCP: dispatch → edit handler
-    MCP-->>Agent: prescriptive_next: "record_edit('auth.py')"
+    MCP-->>Agent: context: "Completed: [explore, edit] | Co-edited: schema.py"
 
     Agent->>MCP: record_edit("auth.py", ...)
     MCP->>Tree: validate_operation("record_edit")
     MCP->>MCP: dispatch → record_edit handler
     MCP->>Tree: mark_recorded("auth.py")
-    Tree->>Tree: update file hash baseline
-    MCP-->>Agent: prescriptive_next + suggested_next: "record_test"
+    Tree->>Tree: update file hash baseline, record to memory_chain_v2
+    MCP-->>Agent: context + suggested_next: "record_test"
+
     Agent->>MCP: record_test("auth.py", "pass", ...)
     MCP->>Tree: validate_operation("record_test")
     MCP->>MCP: dispatch → record_test handler
-    MCP->>Tree: mark_terminal("auth.py")
-    Tree->>Tree: LeafType.TERMINAL, tree complete
-    MCP-->>Agent: prescriptive_next: "🌲 Tree COMPLETE"
+    MCP->>Tree: mark_test_passed("auth.py")
+    MCP->>Knowledge: ensure_landmark() — pattern-based (edit+test pass)
+    MCP-->>Agent: "Landmark: pass 2/3" or "LANDMARK PERMANENT"
+
+    Note over Agent,DB: ── BRANCHING ──
+    Agent->>MCP: navigate("schema.py") — following pheromone route
+    MCP->>Tree: spawn_branch("schema.py") [parent = auth.py]
+    MCP-->>Agent: "Branch from auth.py | Co-edited: store.py, mcp.py"
 
     Note over Agent,DB: ── COMPRESS + RESUME ──
     Agent->>MCP: mcm_compress()
@@ -148,10 +154,10 @@ sequenceDiagram
 flowchart LR
     subgraph RESPONSE["Every MCP tool response"]
         direction TB
-        P1["① prescriptive_next  ← FIRST TEXT"]
-        P2["② actual tool result"]
-        P3["③ context_health: 55%"]
-        P4["④ existing suggested_next (preserved)"]
+        P1["① spatial_context — topology, pheromone routes, landmarks"]
+        P2["② temporal_context — chain_id, sequence, last action"]
+        P3["③ prescriptive_next / context_health"]
+        P4["④ actual tool result"]
         P1 --> P2 --> P3 --> P4
     end
 ```
@@ -217,41 +223,39 @@ gantt
 
 ---
 
-## Tree State Transitions
+## Tree State Transitions (Emergent)
+
+The tree does not prescribe a path. Leaves form dynamically from agent actions.
+Completion is pattern-based: `edit_count > 0` AND `test_passed = True`.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> THINK
-    THINK --> THINK: recall → explore → locate → read
-    THINK --> ACT: integrity (implicit)
-    ACT --> ACT: edit
-    ACT --> REFLECT: verify
-    REFLECT --> REFLECT: verify (re-visit)
-    REFLECT --> TERMINAL: record_edit + record_test(pass)
+    [*] --> ACTIVE
+    ACTIVE --> ACTIVE: agent acts → leaf created
+    ACTIVE --> COMPLETE: edit + test pass
+    COMPLETE --> BRANCH: follow pheromone route
+    BRANCH --> ACTIVE: new tree for related file
 
-    state THINK {
-        RECALL_STATE: recall — query DB for session history
-        EXPLORE_STATE: explore — navigate for topology
-        LOCATE_STATE: locate — targeted_grep for function
-        READ_STATE: read — partial_read for insertion point
-        [*] --> RECALL_STATE
-        RECALL_STATE --> EXPLORE_STATE
-        EXPLORE_STATE --> LOCATE_STATE
-        LOCATE_STATE --> READ_STATE
+    state ACTIVE {
+        direction LR
+        AGENT_THINKS: recall → explore → locate → read
+        AGENT_ACTS: edit → verify
+        AGENT_RECORDS: record_edit → record_test
+        AGENT_THINKS --> AGENT_ACTS
+        AGENT_ACTS --> AGENT_RECORDS
     }
 
-    state ACT {
-        INTEGRITY_STATE: integrity — hash check (auto)
-        EDIT_STATE: edit — make changes
-        INTEGRITY_STATE --> EDIT_STATE
-    }
-
-    state REFLECT {
-        VERIFY_STATE: verify — run tests
-        RECORD_STATE: record — persist events
-        VERIFY_STATE --> RECORD_STATE
+    state BRANCH {
+        SPAWN: spawn_branch("related.py")
+        CUSTOM: append_leaf("custom_type")
     }
 ```
+
+**Key rules:**
+- Leaves are created by what the agent does, not what a sequence expects
+- Context flows from spatial (topology, pheromone routes, landmarks) + temporal (chain_id, sequence, label)
+- `is_complete()` returns True when edit_count > 0 AND test_passed — no TERMINAL requirement
+- Landmark crystallization triggers on `record_test(pass)` with edit_count > 0
 
 ---
 
@@ -260,38 +264,33 @@ stateDiagram-v2
 ```mermaid
 mindmap
   root((EML Tree Protocol))
+    Dimensional Bridge
+      Spatial: topology, pheromone routes, landmarks
+      Temporal: chain_id, thread_id, sequence, label
+      Actional: agent tool calls create leaves
     Redirect Never Block
       GAP-5: allowed always True
-      GAP-16: no escape hatch needed
       GAP-1: integrity implicit in edit handler
-    Single Wrapper Architecture
-      mcp.py: one _handle_tool() dispatch
-      50+ integration points → 1
-      Existing handlers unchanged
-    Session-Scoped Recall
-      GAP-6: session_id on TreePosition
-      One recall = all file trees
-      NBL encodes session-level state
-    Task Type Is Output
-      GAP-7: no task_type parameter
-      Tree observes behavior via _tool_to_leaf()
-      All trees start generic
-    Adaptive Prescriptives
-      GAP-8: delete reasoning.py
-      Context health + visit counts
-      Information asymmetry, not enforcement
+    Pattern-Based Completion
+      is_complete(): edit_count > 0 AND test_passed
+      No TERMINAL requirement
+      Landmark crystallization on record_test(pass)
+    Emergent Leaves
+      No prescribed sequence
+      Leaves created by agent actions
+      spawn_branch() follows pheromone routes
+      append_leaf() for custom leaf types
     Recording Compliance
-      Existing chain preserved
-      recording_compliance in get_session()
-      Terminal leaf requires record_test(pass)
+      memory_chain_v2: PK (chain_id, thread_id, sequence)
+      Label column for grouping
+      _record_to_memory_chain_v2() on leaf transitions
+    Spatial + Temporal Context
+      _build_context_leaf() replaces prescriptive messages
+      "Position: CORE | Co-edited: store.py | Landmark: pass 2/3"
     Tree Persistence
       GAP-10: lifecycle.py owns state
       Save after every leaf advance
       Resume on cold start
-    Context Health
-      GAP-11: session-level tracking
-      turns_since_compress on protocol instance
-      Agent-controlled pruning
 ```
 
 ---
@@ -357,46 +356,43 @@ flowchart LR
 
 ---
 
-## Post-Rosetta Adjustments (2026-05-07)
+## Post-Rosetta Adjustments (2026-05-08 — Phase 6: Dimensional Bridge)
 
-### Revised Tree Lifecycle with Re-Edit Paths
+### Tree Lifecycle — Emergent, Not Prescribed
+
+Trees start empty. Leaves form dynamically from agent actions. Context flows from
+spatial (topology, pheromone routes, landmarks) and temporal (chain_id, sequence, label)
+dimensions. Completion is pattern-based: `edit_count > 0` AND `test_passed = True`.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> RECALL
-    RECALL --> EXPLORE
-    EXPLORE --> LOCATE
-    LOCATE --> READ
-    READ --> INTEGRITY
-    INTEGRITY --> EDIT
-    EDIT --> VERIFY
-    VERIFY --> EDIT : test fails
-    VERIFY --> RECORD : test passes
-    RECORD --> EDIT : record_test(fail) or no record_edit
-    RECORD --> TERMINAL : record_edit ✓ + record_test(pass)
-    TERMINAL --> [*]
+    [*] --> EMERGENT
+    EMERGENT --> EMERGENT: agent acts → leaf created
+    EMERGENT --> SPAWN: follow pheromone route
+    SPAWN --> EMERGENT: new tree for related file
+    EMERGENT --> COMPLETE: edit + test pass → landmark
 ```
 
 **Key rules:**
-- `record_test(fail)` loops back to EDIT
-- `record_test` without prior `record_edit` for same file → guidance, stays in RECORD
-- Medium-file `read_file` (>50 lines) returns topology + truncated content, redirects to `partial_read`
-- `submit_plan` and `replay_task` shortcut the entire lifecycle
+- `record_test(pass)` with `edit_count > 0` triggers landmark crystallization
+- `record_test(fail)` loops back to edit
+- No TERMINAL requirement — pattern-based completion
+- `spawn_branch()` creates linked child trees from pheromone routes
+- `append_leaf()` for custom leaf types beyond 8 predefined
 
 ### NBL `tree_stage` Encoding (Position 34)
 
 | Value | Stage | Meaning |
 |:---:|-------|---------|
 | 0 | UNINITIALIZED | Cold start, no recall done |
-| 1 | RECALL | `get_session()` called, session context loaded |
-| 2 | EXPLORE | File navigated, topology known |
-| 3 | LOCATE | Target function located via grep / partial read |
-| 4 | READ | Insertion point read |
-| 5 | EDIT | Changes made (`edit_file` / `write_file`) |
-| 6 | VERIFY | Tests run |
-| 7 | RECORD | `record_edit` + `record_test(pass)` complete; TERMINAL |
+| 1 | ACTIVE | Tree active, agent is working |
+| 2 | EDITED | File has been modified (`edit_file` / `write_file`) |
+| 3 | VERIFIED | Tests passed (`record_test(pass)`) |
+| 4 | COMPLETE | Edit + test pass — pattern-based completion |
+| 5 | BRANCHED | Tree spawned child branches via `spawn_branch()` |
 
-This allows the DB to query exact session position without decoding the full tree state.
+Context is now delivered via `spatial_context` (topology, pheromone routes, landmarks)
+and `temporal_context` (chain_id, sequence, label) rather than prescribed leaf position.
 
 ### `read_file` Redirection by File Size
 
@@ -538,15 +534,15 @@ After recall:
 
 | Tool | Leaf | Purpose |
 |------|------|---------|
-| `get_session` | RECALL | Query DB: NBL state, session history, recording compliance. Unlocks the gate. |
-| `navigate` | EXPLORE | File topology, function map, pheromone routes |
+| `get_session` | RECALL | Query DB: NBL state, session history, spatial+temporal context. Unlocks the gate. |
+| `navigate` | EXPLORE | File topology, function map, pheromone routes, spatial context. Suggests branches. |
 | `mcm_grep` | LOCATE | Gated grep with file_node topology enrichment. Prefer over native grep. |
 | `mcm_glob` | LOCATE | Gated glob sorted by topology confidence. Prefer over native glob. |
 | `read_file` | READ | Read file. >50 lines: returns topology + truncated view. |
 | `run_command` | VERIFY | Run shell command. python3→python on Windows. |
 | `record_edit` | RECORD | Record file edit. Call immediately after every edit. |
 | `record_create` | RECORD | Record file creation |
-| `record_test` | RECORD | Record test result. "pass" marks tree TERMINAL. |
+| `record_test` | RECORD | Record test result. "pass" with edit_count>0 triggers landmark crystallization. |
 | `pin_add` | — | Persist decisions, patterns, knowledge |
 | `pin_search` | RECALL | Search PiNs by query |
 | `pin_list` | — | List existing PiNs |
@@ -560,7 +556,8 @@ After recall:
 ## Reasoning Protocol Stub (GAP-8)
 
 `protocols/reasoning.py` is a stub since all guidance flows from the tree protocol's
-`_prescriptive_for_leaf()` method. The stub includes a `mode = "smart"` attribute
+`_build_context_leaf()` method which delivers spatial+temporal context instead
+of prescriptive next-step messages. The stub includes a `mode = "smart"` attribute
 so that `nbl.py._build_fixed_vector()` doesn't crash when accessing `reasoning.mode`.
 
 ---
@@ -568,24 +565,24 @@ so that `nbl.py._build_fixed_vector()` doesn't crash when accessing `reasoning.m
 ## Implementation Status (2026-05-08)
 
 ### Completed
-- Wave 1.1: EML tree protocol (tree.py, 450 lines, fluid gate)
+- Wave 1.1: EML tree protocol (tree.py, 520+ lines, dimensional bridge)
 - Wave 1.2-1.4: Dispatch wrapper integrated in mcp.py
 - Wave 1.5-1.9: topology.py, events.py, lifecycle.py protocol methods
 - Wave 1.10: Tree state persistence (save/load_tree_state)
 - A1: Medium-file read_file redirection (>50 lines → topology)
 - A2: Re-edit path after failed verify / record_test(fail)
-- A3: record_edit prerequisite before record_test → TERMINAL
+- A3: record_edit prerequisite before record_test
 - A7: python3 → python Windows translation in run_command
 - Wave 2.1-2.5: Cache, submit_plan, NBL tree_stage, instant replay, knowledge scoring
-- Wave 1.5 integration test: 25/25 PASS → 21/21 PASS
-- ✅ **Session gate:** Three-layer enforcement — dynamic registration, hard rejection (tree prescriptive format), MCM-wrapped native tools (mcm_grep, mcm_glob, 16 total tools)
-- ✅ **DB path resolution:** Centralized in bootstrap/coordinates.py with project-root walk-up, latest-by-mtime selection, auto-create at data/databases/
-- ✅ **CoordinateStore:** Added grep_files() and glob_files() — LOCATE-phase methods with file_node enrichment
+- **Phase 6 — Dimensional Bridge**: Removed prescribed leaf sequence. Added chain_id/label/parent/child tree linking. `_build_context_leaf()` delivers spatial+temporal context. `spawn_branch()` follows pheromone routes. `append_leaf()` for custom leaf types. `memory_chain_v2` schema with composite PK. Pattern-based `is_complete()` (edit_count>0 AND test_passed). Landmark crystallization decoupled from TERMINAL.
+- ✅ **Session gate:** Three-layer enforcement — dynamic registration, hard rejection, MCM-wrapped native tools (16 total tools)
+- ✅ **DB path resolution:** Centralized in bootstrap/coordinates.py
+- ✅ **CoordinateStore:** grep_files() and glob_files() — LOCATE-phase methods
 - ✅ **Re-gating:** mcm_compress resets _recall_done for post-compression recall enforcement
 - ✅ **Startup prompt:** mcm_startup tells agent to call get_session() first
-- ✅ **Architecture:** mcp.py is a thin adapter — delegates to bootstrap/coordinates.py for DB resolution and CoordinateStore for search
 
 ### Next
 - Wave 3: Adapters (opencode.js, claude-code.py, cursor.py, generic.py)
-- Wave 1.5 live: Test against real MCP client
+- Phase 6 live test: Dimensional bridge against real MCP client
 - Explore equivalent MCM tool replacement (match CommandCode native explore)
+- memory_chain_v2 migration from v1 data
