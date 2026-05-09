@@ -1,4 +1,4 @@
-# EML Tree Rosetta — MCM SDK Phase 5 Architecture
+# EML Tree Rosetta — Dimensional Bridge Architecture (Phase 6)
 
 ```mermaid
 flowchart TB
@@ -26,26 +26,15 @@ flowchart TB
     WRAPPER -->|"validate_operation()"| TREE
     WRAPPER -->|"mark_recorded() mark_terminal()"| TREE
 
-    subgraph TREE["protocols/tree.py — EML Tree Protocol"]
+    subgraph TREE["protocols/tree.py — EML Tree (Dimensional Bridge)"]
         direction TB
-        TREE_LIFECYCLE["Tree Lifecycle: init → validate → advance → persist"]
-        TREE_LIFECYCLE --> RECALL["RECALL  🔍 get_session + pin_search"]
-        TREE_LIFECYCLE --> EXPLORE["EXPLORE  📂 navigate"]
-        TREE_LIFECYCLE --> LOCATE["LOCATE  🎯 targeted_grep"]
-        TREE_LIFECYCLE --> READ["READ  📖 partial_read / read_file"]
-        TREE_LIFECYCLE --> INTEGRITY["INTEGRITY 🔐 hash check (implicit)"]
-        TREE_LIFECYCLE --> EDIT["EDIT  ✏️ edit_file / write_file"]
-        TREE_LIFECYCLE --> VERIFY["VERIFY  ✅ run_command"]
-        TREE_LIFECYCLE --> RECORD["RECORD  💾 record_edit + record_test"]
-        TREE_LIFECYCLE --> TERMINAL["TERMINAL  🏁 tree complete"]
-        RECALL --> EXPLORE
-        EXPLORE --> LOCATE
-        LOCATE --> READ
-        READ --> INTEGRITY
-        INTEGRITY --> EDIT
-        EDIT --> VERIFY
-        VERIFY --> RECORD
-        RECORD --> TERMINAL
+        TREE_LIFECYCLE["Tree bridges coordinate space (spatial) + memory chain (temporal)"]
+        TREE_LIFECYCLE --> SPATIAL["Spatial: topology primitives, pheromone routes, landmarks"]
+        TREE_LIFECYCLE --> TEMPORAL["Temporal: chain_id, thread_id, sequence, label"]
+        TREE_LIFECYCLE --> EMERGENT["Emergent leaves — created by agent actions, not prescribed"]
+        SPATIAL --> BRANCH["spawn_branch() — follow pheromone routes to related files"]
+        TEMPORAL --> CHAIN["_record_to_memory_chain_v2() — sync leaf transitions"]
+        EMERGENT --> APPEND["append_leaf() — custom leaves beyond 8 predefined types"]
     end
 
     subgraph PROTOCOLS["protocols/ — Domain Modules"]
