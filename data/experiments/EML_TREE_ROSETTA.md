@@ -584,5 +584,130 @@ so that `nbl.py._build_fixed_vector()` doesn't crash when accessing `reasoning.m
 ### Next
 - Wave 3: Adapters (opencode.js, claude-code.py, cursor.py, generic.py)
 - Phase 6 live test: Dimensional bridge against real MCP client
-- Explore equivalent MCM tool replacement (match CommandCode native explore)
-- memory_chain_v2 migration from v1 data
+- ~~Explore equivalent MCM tool replacement~~ ✅ (mcm_grep, mcm_glob)
+- ~~memory_chain_v2 migration from v1 data~~ ✅
+
+---
+
+## Post-Rosetta Adjustments (2026-05-10 — Phase 6: Coordinate Address Layer)
+
+### Redesigned Coordinate Spaces (Coding Environment)
+
+The 7 spaces were rebuilt for codebase navigation from the v1.6 personal-assistant design:
+
+| # | Space | Category | What it measures | Decay |
+|---|---|---|---|---|
+| 1 | `topology` | Identity | File relationships, primitive type, co-edit strength | 0.005/day |
+| 2 | `conduct` | Operational | Agent working style (autonomy, depth, verification) | 0.008/day |
+| 3 | `style` | Identity | Communication preference (verbosity, directness) | 0.005/day |
+| 4 | `landmark` | Operational | Verification status, pass_count, permanence | 0.010/day |
+| 5 | `context` | Environmental | Active project, stack, constraints, freshness | 0.025/day |
+| 6 | `toolpath` | Environmental | Tool usage patterns, frequency, success rates | 0.020/day |
+| 7 | `memory` | Environmental | Temporal chain depth, thread count, recency | 0.020/day |
+
+### File Coordinate Address System
+
+Every file gets a numeric address: `{primitive}:{rank}` — the agent's native coordinate language:
+
+```
+CORE:473    → mcm/protocols/tree.py
+CORE:218    → mcm/mcp.py
+ORBIT:1029  → mcm/protocols/nbl.py
+```
+
+- `navigate("CORE:473")` resolves to file path via `topology.resolve_address()`
+- `navigate("NEXT")` follows top pheromone route from current active tree
+- File paths are the human-readable translation — the agent operates in coordinates
+- `FileAddress` dataclass holds primitive, rank, file_path, confidence
+- `seed_primitive_ranks()` assigns addresses to all existing file_nodes
+
+### Space-Aware Pheromone Routing
+
+Every `graph_edge` now has a `space` column. Edges belong to a coordinate space.
+The agent navigates within a specific dimension or across all spaces:
+
+```
+navigate("tree.py") → edges_by_space: {
+  "topology": [{target: mcp.py, weight: 1.77}, ...],
+  "toolpath": [{target: schema.py, weight: 0.92}, ...]
+}
+```
+
+- `get_edges_by_space(file_path)` returns edges grouped by coordinate space
+- `get_next_from_pheromone(address, space)` filters routes to a specific space
+- `mean_edge_weight(file_path)` computes average for adaptive pivot threshold
+
+### Adaptive Pivot Detection
+
+Instead of a fixed threshold, the server uses the DB's own distribution:
+
+```
+avg_weight = mean of all edges from current file
+edge_weight >= avg_weight → BRANCH (related work)
+edge_weight < avg_weight or no edge → NEW_ROOT (different task)
+```
+
+The threshold adapts to the codebase naturally.
+
+### Active Tree State (Server-Side)
+
+The server always has an active tree. Never created by the agent — maintained by server state:
+
+- `_active_task_address` — current thinking space (e.g. "CORE:473")
+- `set_active_task(addr)` / `clear_active_task()` / `get_active_task()`
+- Auto-bootstrap sets active task on first tool call
+- `save_active_tree_ref()` / `load_active_tree_ref()` for cross-session resume
+- `assign_address(file_path)` returns coordinate address, assigns rank if needed
+
+### NBL Delta (Signal, Not Noise)
+
+NBL only appears on responses when positions actually changed:
+
+```
+record_edit → pos 0 (landmarks): 2→3 → "pos0:003" (delta only)
+navigate → nothing changed → no NBL appended
+get_session → full snapshot (first view)
+```
+
+- `get_compact_nbl()` returns raw vector string
+- `get_nbl_delta(previous)` returns only changed positions or None
+- `_previous_nbl` tracked on tree protocol for delta computation
+
+### Degradation Model
+
+Each layer degrades independently. No single point of failure:
+
+| Layer breaks | What still works | What's lost |
+|---|---|---|
+| Coordinate addresses | navigate("tree.py") still works | Agent can't navigate by number |
+| Tree state | NBL census still gives project overview | No active tree, no resume |
+| Pheromone routing | Edges still connect files | Agent can't navigate within a space |
+| NBL delta | Full NBL snapshot still available | More tokens, no change highlighting |
+
+### Kyudo Address Scrambling
+
+`health.py` — `scramble_addresses(session_key)` rotates primitive_rank mappings.
+`unscramble_addresses(session_key)` reverses the permutation.
+Agents navigating by pheromone/context are unaffected. Agents scanning addresses
+sequentially get garbage.
+
+### Schema Changes (Phase 6)
+
+- `graph_edges.space` (TEXT, default 'topology') — edges now live in a coordinate space
+- `file_nodes.topology_primitive` (TEXT) — stored primitive classification
+- `file_nodes.primitive_rank` (INTEGER) — unique ID within primitive for addresses
+- `idx_graph_edges_space`, `idx_file_nodes_primitive`, `idx_file_nodes_rank` — new indexes
+- `coordinate_path` reseeded with 7 redesigned coding-environment spaces
+
+### Files Touched (Phase 6)
+
+| File | What |
+|---|---|
+| `mcm/schema.py` | 6 migrations, coordinate space seed |
+| `mcm/constants.py` | Redesigned BOOTSTRAP_SPACES, NODE_DECAY_RATES, COORDINATE_SPACE_CATEGORIES |
+| `mcm/protocols/topology.py` | FileAddress, resolve_address, get_edges_by_space, mean_edge_weight, seed_primitive_ranks |
+| `mcm/protocols/nbl.py` | get_compact_nbl, get_nbl_delta, suggest_entry_files |
+| `mcm/protocols/tree.py` | Active task state, adaptive pivot, assign_address, NBL snapshot tracking |
+| `mcm/mcp.py` | NBL delta, coordinate addresses, edges_by_space, NEXT, auto-bootstrap active task |
+| `mcm/protocols/lifecycle.py` | save/load_active_tree_ref |
+| `mcm/protocols/health.py` | Kyudo scramble/unscramble_addresses
