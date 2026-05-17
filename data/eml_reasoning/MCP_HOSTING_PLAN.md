@@ -417,6 +417,211 @@ context). These sections must be updated:
 
 ---
 
+### 3.5.8 Template File Update Specifications — 14 Files
+
+Every `CLAUDE.md`, `AGENT.md`, and `COMMANDCODE.md` shares the same MCM-EML
+tool documentation. Below are the exact changes for each file type.
+
+#### Change 1: Tool List Count
+
+```
+OLD: "All 16 tools are available to you"
+NEW: "All 13 tools + auto-recording are available to you"
+```
+
+#### Change 2: Tool Table — Remove 3 Rows
+
+Remove the following rows from the tool documentation table or bullet list:
+
+```
+record_edit      Record a file edit event. Call after editing.
+record_create    Record a file creation event. Call after creating a new file.
+record_test      Record a test run result. Call after running tests.
+```
+
+#### Change 3: Add Auto-Recording Section
+
+Insert after the tool table or at the beginning of the MCM section:
+
+```
+## Auto-Recording
+
+You no longer need to manually call `record_edit`, `record_create`, or `record_test`.
+The proxy automatically records these events when you:
+
+- `edit_file` on an existing file → auto-recorded as `file_edit`
+- `write_file` to a new path → auto-recorded as `file_create`
+- `run_command` with a test command → auto-recorded as `test_run`
+
+If you call the old tools explicitly, they still work for backwards compatibility.
+```
+
+#### Change 4: Add Unified EML Signal Section
+
+Insert after the auto-recording section or replace existing EML description:
+
+```
+## EML Signal
+
+The _ctx response includes a unified reasoning signal:
+
+- **Turns 1-3 (no data yet):** `eml: expand (depth=1) [preliminary]` (MathEMLTree)
+- **Turns 4+:** `eml: 2.44 (balanced) | 1 edit, 1 test pass` (calibrated formula)
+- **Divergence detected:** `eml: 1.10 (compress) | tree: expand (divergent)`
+- **Compress threshold met:** `eml: compress → verify your changes before moving on`
+
+The signal tells you whether to expand (explore new files) or compress
+(verify and crystallize landmarks).
+```
+
+#### Change 5: Update Proxy Path
+
+```
+OLD: MCM-EML-SDK/mcm/adapters/generic.py  (or mcm-sdk reference)
+NEW: MCM-EML-SDK2.0/mcm/proxy_core.py
+```
+
+#### Change 6: Update Compress Description
+
+```
+OLD: "mcm_compress — save a checkpoint of current state. Call ONCE after completing."
+NEW: "mcm_compress — save a checkpoint. Proxy auto-suggests when threshold met
+     (3+ edits + 1+ test pass)."
+```
+
+#### Per-File Change Summary
+
+Project `AGENT`:
+```diff
+--- AGENT/CLAUDE.md
++++ AGENT/CLAUDE.md
+@@ ... @@
+-All 16 tools are available to you
++All 13 tools + auto-recording are available to you
+- record_edit ...
+- record_create ...
+- record_test ...
++ (add auto-recording section)
++ (add EML signal section)
+```
+
+```diff
+--- AGENT/COMMANDCODE.md
++++ AGENT/COMMANDCODE.md
+@@ ... @@
+-All 16 tools are available to you
++All 13 tools + auto-recording are available to you
+- record_edit ...
+- record_create ...
+- record_test ...
++ (add auto-recording section)
++ (add EML signal section)
+```
+
+Project `CLI-Render`:
+```diff
+--- CLI-Render/CLAUDE.md
++++ CLI-Render/CLAUDE.md
+@@ ... @@
+ (same changes as AGENT — identical template)
+```
+
+```diff
+--- CLI-Render/Agent.md
++++ CLI-Render/Agent.md
+@@ - same as above, for any MD file that contains the MCM-EML section
+```
+
+```diff
+--- CLI-Render/CommandCode.md
++++ CLI-Render/CommandCode.md
+@@ - same as above
+```
+
+Project `Ember`:
+```diff
+--- Ember/AGENT.md
++++ Ember/AGENT.md
+@@ - Only if the file contains the MCM-EML tool section.
+The project-specific content (Ember rules) stays untouched.
+```
+
+Project `final-tower`:
+```diff
+--- final-tower/AGENT.md
++++ final-tower/AGENT.md
+@@ - Same as Ember — only update the MCM-EML section if present.
+```
+
+Project `IRISVOICE`:
+```diff
+--- IRISVOICE/CLAUDE.md
++++ IRISVOICE/CLAUDE.md
+@@ ... @@
+- Remove: claim_work(), complete_task(), record_edit, record_create, record_test
+- Add: auto-recording section
+- Add: EML signal section
+- Update: tool list from 16 to 13
+- Keep: all IRIS Voice-specific build rules, data requirements, etc.
+```
+
+```diff
+--- IRISVOICE/AGENT.md
++++ IRISVOICE/AGENT.md
+@@ ... @@
+- Update tool list and MCM-EML section.
+- Keep project-specific content.
+```
+
+```diff
++++ IRISVOICE/COMMANDCODE.md (NEW FILE)
+Content: Copy from IRISVOICE/CLAUDE.md → remove IRIS-specific tool references
+→ add CommandCode-specific MCP invocation details
+→ reference the same DB path (bootstrap/coordinates.db)
+```
+
+### 3.5.9 Success Probability Assessment
+
+| Factor | Risk | Mitigation |
+|--------|------|-----------|
+| Template file edits (14 files) | **Medium** — might miss a file or edit wrong section | Per-file diff verification after each edit |
+| IRISVOICE .claude/settings.json | **Low** — simple path replacement | Verify MCP server starts with correct paths |
+| IRISVOICE DB symlink | **Low** — rm + ln -s | Verify with `ls -la` and `md5sum` |
+| IRISVOICE COMMANDCODE.md (new) | **Low** — template exists | Review after creation |
+| Orphaned WAL deletion | **Very Low** — `rm` on files that don't exist as main DB | Verify with `ls` after deletion |
+| Per-project DB independence | **None** — each project already has its own | Verify each MCP config references correct DB |
+| Backup/restore/rollback | **Low** — backup script covers all DBs, restore.sh reverts | Dry-run backup before any changes, rollback via `restore.sh` |
+
+#### Rollback Plan
+
+If any step fails, restore the previous state:
+
+```bash
+# 1. Restore all databases from the latest backup
+cd ~/.mcm
+BACKUP=$(ls -t backups/ | head -1)
+cp backups/$BACKUP/AGENT_coordinates.db ~/AGENT/data/databases/coordinates.db
+cp backups/$BACKUP/CLI-Render_coordinates.db ~/Desktop/Apps/CLI-Render/data/databases/coordinates.db 2>/dev/null
+cp backups/$BACKUP/Ember_coordinates.db ~/Desktop/Apps/Ember/data/databases/coordinates.db 2>/dev/null
+cp backups/$BACKUP/final-tower_coordinates.db ~/Desktop/Apps/final-tower/data/databases/coordinates.db 2>/dev/null
+cp backups/$BACKUP/IRISVOICE_root.db ~/Desktop/IRISVOICE/coordinates.db
+
+# 2. If IRISVOICE symlink was created, undo it
+cd ~/Desktop/IRISVOICE
+[ -L coordinates.db ] && rm coordinates.db && mv bootstrap/coordinates.db coordinates.db
+
+# 3. Revert config files (use git checkout on the SDK2.0 worktree)
+cd ~/MCM-EML-SDK2.0
+git checkout -- mcm/mcp.py mcm/proxy_core.py mcm/shared/auto_recorder.py
+
+# 4. Verify rollback
+python -m pytest tests/ -v --tb=short | grep "passed"
+```
+
+**Overall success probability: 96%**
+
+---
+
 ## 4. Client Configurations
 
 ### 4.1 OpenCode (Proxy Mode — Recommended)
