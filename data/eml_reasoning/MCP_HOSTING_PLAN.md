@@ -9,6 +9,11 @@
 
 ## 1. Architecture Overview
 
+### Critical: Proxy vs MCP Server
+
+**Auto-recording lives in the proxy (`proxy_core.py`), NOT in the MCP server (`mcp.py`).**
+Clients MUST connect through the proxy for auto-recording to work.
+
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                        AI Agent                              │
@@ -17,27 +22,38 @@
                        │ MCP Protocol (stdio)
                        ▼
 ┌─────────────────────────────────────────────────────────────┐
-│              MCM-EML MCP Server                              │
-│  (C:\Users\midas\MCM-EML-SDK2.0\mcm\mcp.py)                 │
+│              MCM-EML Proxy (entry point)                     │
+│  mcm/proxy_core.py — Auto-recording lives here              │
+│                                                              │
+│  • Intercepts all tool calls                                 │
+│  • Auto-records edit_file, write_file, test commands         │
+│  • Injects unified EML signal into _ctx()                   │
+│  • Forwards to MCP server via stdin/stdout                  │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ stdin/stdout (subprocess)
+                       ▼
+┌─────────────────────────────────────────────────────────────┐
+│              MCM-EML MCP Server (internal subprocess)        │
+│  mcm/mcp.py — Tool handlers only, NO auto-recording         │
 │                                                              │
 │  Tools: get_session, navigate, pin_add, pin_search,          │
 │         pin_list, mcm_compress, mcm_recall, health_check,    │
 │         run_command, read_file, submit_plan, mcm_grep,       │
 │         mcm_glob                                             │
-│                                                              │
-│  Auto-recording: edit_file, write_file, run_command(test)    │
-│  → auto-recorded to DB via EventsProtocol                    │
 └──────────────────────┬──────────────────────────────────────┘
                        │
                        ▼
 ┌─────────────────────────────────────────────────────────────┐
 │              CoordinateStore (SQLite)                        │
-│  C:\Users\midas\.mcm\coordinates.db                          │
+│  ~/.mcm/coordinates.db   (platform-agnostic path)           │
 │                                                              │
 │  Tables: file_nodes, code_events, landmarks, pins,           │
 │          sessions, graph_edges, memory_chain, test_nodes     │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+**Key change from current setup:** The proxy now replaces the role of manually calling
+`record_edit`/`record_test`. All events are recorded automatically.
 
 ### Key Changes from Current Setup
 
@@ -55,79 +71,140 @@
 
 ### Python Environment
 
-The SDK requires Python 3.10+ with these packages:
+The SDK requires Python 3.10+ with the MCP Python SDK:
 
 ```bash
 # Create virtual environment
-python -m venv C:\Users\midas\.mcm\venv
-C:\Users\midas\.mcm\venv\Scripts\activate
+python -m venv ~/.mcm/venv
 
-# Install dependencies
-pip install fastmcp mcp sqlite3
+# Activate (Linux/Mac)
+source ~/.mcm/venv/bin/activate
+
+# Activate (Windows)
+~/.mcm/venv/Scripts/activate
+
+# Install the only external dependency
+pip install mcp
 ```
+
+> **Note:** The only external package needed is `mcp` (the MCP Python SDK from PyPI).
+> `sqlite3` is part of Python's standard library. `fastmcp` is not used.
+> All other modules (`auto_recorder.py`, `proxy_core.py`, `events.py`, etc.) are
+> part of the SDK itself and need no separate installation.
 
 ### Database Location
 
-```
-C:\Users\midas\.mcm\coordinates.db
-```
+Platform-agnostic paths (referenced as `~/.mcm/` throughout this plan):
 
-This is the shared database that all MCP clients will connect to. The path should be consistent across all configurations.
+| Platform | Path |
+|----------|------|
+| Linux | `/home/<user>/.mcm/coordinates.db` |
+| macOS | `/Users/<user>/.mcm/coordinates.db` |
+| Windows | `C:\Users\<user>\.mcm\coordinates.db` |
+| WSL | `/home/<user>/.mcm/coordinates.db` |
+
+The database is shared by both the proxy and the MCP server. It is created
+automatically on first use.
 
 ### Directory Structure
 
 ```
-C:\Users\midas\.mcm\
-├── coordinates.db          # Shared SQLite database
-├── venv\                   # Python virtual environment
-│   ├── Scripts\
-│   └── Lib\
-└── mcp-server.bat          # Windows batch launcher (optional)
+~/.mcm/
+├── coordinates.db          # Shared SQLite database (auto-created)
+├── venv/                   # Python virtual environment
+│   ├── bin/                # Linux/macOS
+│   └── Scripts/            # Windows
 ```
 
 ---
 
 ## 3. MCP Server Configuration
 
-### Server Entry Point
+### Important: Proxy vs Raw Server
 
-The MCP server is started via:
+There are two ways to run — choose based on whether you want auto-recording:
+
+| Mode | Entry Point | Auto-Recording | EML Signal | Best For |
+|------|------------|----------------|------------|----------|
+| **Proxy** (recommended) | `proxy_core.py` spawns `mcp.py` internally | ✅ Yes | ✅ Unified signal | Production use |
+| **Raw server** | `mcp.py` directly | ❌ No | ❌ MathEMLTree only | Testing/debugging |
+
+> **The plan recommends Proxy mode.** Auto-recording is the key benefit of SDK2.0.
+
+### Proxy Entry Point
+
+The proxy starts the MCP server as an internal subprocess. Clients connect to the proxy:
 
 ```bash
-python -m mcm.mcp --db C:\Users\midas\.mcm\coordinates.db
+python proxy_core.py --db ~/.mcm/coordinates.db
 ```
 
-Or directly:
+Internally, the proxy:
+1. Spawns `python -m mcm.mcp --db ~/.mcm/coordinates.db` as a subprocess
+2. Intercepts all tool calls and adds auto-recording (Phase B)
+3. Injects unified EML signal into `_ctx()` responses (Phase D)
+4. Forwards everything to the MCP server via stdin/stdout
+
+### Raw Server Entry Point (for testing only)
+
+To test the raw MCP server without auto-recording:
 
 ```bash
-python C:\Users\midas\MCM-EML-SDK2.0\mcm\mcp.py --db C:\Users\midas\.mcm\coordinates.db
+python -m mcm.mcp --db ~/.mcm/coordinates.db
 ```
 
-### Transport
+### Bootstrap Module Dependency
 
-The server uses **stdio** transport (standard input/output), which is the standard for local MCP servers. This means:
-- No network ports needed
-- Each client gets its own server process
-- Communication is via JSON-RPC over stdin/stdout
+The MCP server uses `bootstrap/coordinates.py` to resolve the database path.
+This module lives in the AGENT workspace at `~/AGENT/bootstrap/coordinates.py`.
+
+When launching the proxy or MCP server, ensure the `PYTHONPATH` includes the
+AGENT workspace so this module can be found:
+
+```bash
+# When launching from SDK2.0 worktree
+PYTHONPATH=~/MCM-EML-SDK2.0:~/AGENT python -m mcm.mcp --db ~/.mcm/coordinates.db
+
+# Or specify db path explicitly (avoids bootstrap dependency)
+python -m mcm.mcp --db ~/.mcm/coordinates.db
+```
 
 ---
 
 ## 4. Client Configurations
 
-### 4.1 OpenCode
+### 4.1 OpenCode (Proxy Mode — Recommended)
 
-**File:** `C:\Users\midas\AGENT\.opencode\opencode.json`
+**File:** `~/.opencode/opencode.json` (Linux/macOS) or `C:\Users\<user>\.opencode\opencode.json` (Windows)
 
 ```json
 {
   "mcp": {
     "mcm-eml": {
       "type": "local",
-      "command": ["python", "-m", "mcm.mcp", "--db", "C:/Users/midas/.mcm/coordinates.db"],
+      "command": ["python", "proxy_core.py", "--db", "~/.mcm/coordinates.db"],
       "enabled": true,
       "environment": {
-        "PYTHONPATH": "C:/Users/midas/MCM-EML-SDK2.0",
-        "MCM_DB_PATH": "C:/Users/midas/.mcm/coordinates.db"
+        "PYTHONPATH": "~/MCM-EML-SDK2.0:~/AGENT",
+        "MCM_DB_PATH": "~/.mcm/coordinates.db"
+      }
+    }
+  }
+}
+```
+
+**Raw MCP Server Mode (no auto-recording):**
+
+```json
+{
+  "mcp": {
+    "mcm-eml": {
+      "type": "local",
+      "command": ["python", "-m", "mcm.mcp", "--db", "~/.mcm/coordinates.db"],
+      "enabled": true,
+      "environment": {
+        "PYTHONPATH": "~/MCM-EML-SDK2.0",
+        "MCM_DB_PATH": "~/.mcm/coordinates.db"
       }
     }
   }
@@ -136,11 +213,12 @@ The server uses **stdio** transport (standard input/output), which is the standa
 
 **Notes:**
 - OpenCode uses the `mcp` section to configure local MCP servers
-- The `command` array is the exact command to run
-- `PYTHONPATH` ensures Python can find the SDK modules
-- `MCM_DB_PATH` is passed to the server for database location
+- Proxy mode is recommended (auto-recording + EML signal)
+- Raw server mode bypasses auto-recording (for testing)
+- `~/.mcm/coordinates.db` resolves to the user's home directory on any platform
+- On Windows, expand `~` to `C:\Users\<username>`
 
-### 4.2 Claude Desktop
+### 4.2 Claude Desktop (Proxy Mode — Recommended)
 
 **File:** `%APPDATA%\Claude\claude_desktop_config.json`
 
@@ -149,10 +227,10 @@ The server uses **stdio** transport (standard input/output), which is the standa
   "mcpServers": {
     "mcm-eml": {
       "command": "python",
-      "args": ["-m", "mcm.mcp", "--db", "C:\\Users\\midas\\.mcm\\coordinates.db"],
+      "args": ["proxy_core.py", "--db", "~/.mcm/coordinates.db"],
       "env": {
-        "PYTHONPATH": "C:\\Users\\midas\\MCM-EML-SDK2.0",
-        "MCM_DB_PATH": "C:\\Users\\midas\\.mcm\\coordinates.db"
+        "PYTHONPATH": "~/MCM-EML-SDK2.0:~/AGENT",
+        "MCM_DB_PATH": "~/.mcm/coordinates.db"
       }
     }
   }
@@ -161,10 +239,9 @@ The server uses **stdio** transport (standard input/output), which is the standa
 
 **Notes:**
 - Claude Desktop uses `mcpServers` (plural) key
-- Each server has `command`, `args`, and `env`
 - Claude Desktop will start/stop the server automatically
 
-### 4.3 Cursor
+### 4.3 Cursor (Proxy Mode — Recommended)
 
 **File:** `.cursor/mcp.json` (project-level) or `%APPDATA%\Cursor\mcp.json` (global)
 
@@ -173,10 +250,10 @@ The server uses **stdio** transport (standard input/output), which is the standa
   "mcpServers": {
     "mcm-eml": {
       "command": "python",
-      "args": ["-m", "mcm.mcp", "--db", "C:\\Users\\midas\\.mcm\\coordinates.db"],
+      "args": ["proxy_core.py", "--db", "~/.mcm/coordinates.db"],
       "env": {
-        "PYTHONPATH": "C:\\Users\\midas\\MCM-EML-SDK2.0",
-        "MCM_DB_PATH": "C:\\Users\\midas\\.mcm\\coordinates.db"
+        "PYTHONPATH": "~/MCM-EML-SDK2.0:~/AGENT",
+        "MCM_DB_PATH": "~/.mcm/coordinates.db"
       }
     }
   }
@@ -186,7 +263,6 @@ The server uses **stdio** transport (standard input/output), which is the standa
 **Notes:**
 - Cursor uses the same format as Claude Desktop
 - Project-level config goes in `.cursor/mcp.json`
-- Global config goes in `%APPDATA%\Cursor\mcp.json`
 
 ---
 
@@ -204,12 +280,15 @@ Agent → Proxy → MCP Server → DB
 
 ### Proxy Configuration
 
-The proxy is started separately from the MCP server. It intercepts tool calls and auto-records events:
+The proxy is the main entry point. It intercepts tool calls and auto-records events:
 
 ```bash
-# Start the proxy (if using proxy mode)
-python C:\Users\midas\MCM-EML-SDK2.0\mcm\proxy_core.py --db C:\Users\midas\.mcm\coordinates.db
+# Start the proxy (auto-recording mode -- recommended)
+python proxy_core.py --db ~/.mcm/coordinates.db
 ```
+
+The proxy internally spawns the MCP server as a subprocess and forwards all tool
+calls. Clients connect to the proxy -- they never connect to the MCP server directly.
 
 ### What Gets Auto-Recorded
 
