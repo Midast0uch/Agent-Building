@@ -92,28 +92,146 @@ pip install mcp
 > All other modules (`auto_recorder.py`, `proxy_core.py`, `events.py`, etc.) are
 > part of the SDK itself and need no separate installation.
 
-### Database Location
+### Database Inventory — 5 Projects, 6 Databases
 
-Platform-agnostic paths (referenced as `~/.mcm/` throughout this plan):
+**Each project has its own independent database.** They are NOT shared.
 
-| Platform | Path |
-|----------|------|
-| Linux | `/home/<user>/.mcm/coordinates.db` |
-| macOS | `/Users/<user>/.mcm/coordinates.db` |
-| Windows | `C:\Users\<user>\.mcm\coordinates.db` |
-| WSL | `/home/<user>/.mcm/coordinates.db` |
+| Project | Location | Size | Note |
+|---------|----------|------|------|
+| **AGENT** | `AGENT/data/databases/coordinates.db` | 4.8 MB | Primary workspace |
+| AGENT (fallback) | `AGENT/data/databases/coordinates.db.local` | — | Auto-created copy |
+| **CLI-Render** | `Desktop/Apps/CLI-Render/data/databases/coordinates.db` | 484 KB | Independent |
+| **Ember** | `Desktop/Apps/Ember/data/databases/coordinates.db` | 632 KB | Independent |
+| **final-tower** | `Desktop/Apps/final-tower/data/databases/coordinates.db` | 1.2 MB | Independent |
+| **IRISVOICE** | `Desktop/IRISVOICE/coordinates.db` | **4.0 MB** | ⚠️ CRITICAL — see below |
+| IRISVOICE (duplicate) | `Desktop/IRISVOICE/bootstrap/coordinates.db` | **4.0 MB** | ⚠️ Exact copy — must not diverge |
 
-The database is shared by both the proxy and the MCP server. It is created
-automatically on first use.
+> **Critical Rule: NEVER consolidate these databases into one.**
+> Each project has its own landmarks, pins, sessions, and event history.
+> Consolidation would mix projects together, corrupting query results.
+> Each MCP client connects to its own project's database.
+
+### IRISVOICE — Duplicate Database Problem
+
+IRISVOICE has TWO copies of the same database at different paths. They are
+currently identical (same MD5 hash), but this is fragile:
+
+| Risk | What Happens |
+|------|-------------|
+| Kyudo reorganization runs on one, not the other | **Databases diverge** — landmarks differ |
+| Only one path is backed up | **Data loss** on the other copy |
+| Bootstrap resolves to one, proxy uses the other | **Inconsistent queries** across tools |
+
+**Fix for IRISVOICE:** Replace one copy with a symlink so both paths always
+point to the same file:
+
+```bash
+# Before: two separate files
+ls -la Desktop/IRISVOICE/coordinates.db
+ls -la Desktop/IRISVOICE/bootstrap/coordinates.db  # exact copy
+
+# Step 1: Back up both originals
+cp Desktop/IRISVOICE/coordinates.db Desktop/IRISVOICE/coordinates.db.backup
+cp Desktop/IRISVOICE/bootstrap/coordinates.db Desktop/IRISVOICE/bootstrap/coordinates.db.backup
+
+# Step 2: Choose the canonical path (use the bootstrap one, its (the) standard)
+cd Desktop/IRISVOICE
+
+# Step 3: Replace root copy with symlink to bootstrap copy
+rm coordinates.db
+ln -s bootstrap/coordinates.db coordinates.db
+
+# Verify both paths resolve to the same file
+md5sum coordinates.db bootstrap/coordinates.db  # should match
+```
+
+### One Centralized Database for OpenCode
+
+The OpenCode MCP client (used in the AGENT workspace) can optionally use
+a centralized database at `~/.mcm/coordinates.db` to share context across
+sessions. This is separate from the per-project databases.
+
+```bash
+# Create ~/.mcm directory
+mkdir -p ~/.mcm
+
+# Copy the AGENT database (the primary workspace)
+cp AGENT/data/databases/coordinates.db ~/.mcm/coordinates.db
+```
+
+> **This does NOT affect CLI-Render, Ember, final-tower, or IRISVOICE.**
+> Each keeps its own database untouched.
+
+### Kyudo Reorganization — Safety Guarantees
+
+The kyudo module's `run_reorganization()` modifies databases by:
+1. **Decaying confidence** of old file nodes (non-destructive)
+2. **Reducing edge weights** of stale connections (non-destructive)
+3. **Shuffling coordinate positions** (reorganizes, not deletes)
+4. **Deleting non-permanent PiNs** older than 90 days (destructive, but limited)
+
+**Safety rules enforced in this plan:**
+
+| Rule | Implementation |
+|------|---------------|
+| **Backup before reorganize** | Run backup script before any kyudo operation |
+| **Project-isolated DB path** | Kyudo only runs on its project's DB, never a shared one |
+| **IRISVOICE symlink fix** | Ensures both paths update atomically |
+| **Dry-run first** | Kyudo reorganization supports dry-run mode |
+| **Rollback script** | Quick restore from latest backup |
+
+### Pre-Deployment Database Backup
+
+Before making any changes to the MCP server setup, back up ALL databases:
+
+```bash
+#!/bin/bash
+# backup_databases.sh — Run before any MCP server changes
+
+BACKUP_DIR=~/.mcm/backups/$(date +%Y%m%d_%H%M%S)
+mkdir -p "$BACKUP_DIR"
+
+echo "=== Backing up all coordinate databases ==="
+
+# AGENT
+cp -v AGENT/data/databases/coordinates.db "$BACKUP_DIR/AGENT_coordinates.db"
+cp -v AGENT/data/databases/coordinates.db.local "$BACKUP_DIR/AGENT_coordinates.db.local" 2>/dev/null || echo "(no local fallback)"
+
+# Desktop Apps
+for project in "CLI-Render" "Ember" "final-tower"; do
+    src="Desktop/Apps/$project/data/databases/coordinates.db"
+    if [ -f "$src" ]; then
+        cp -v "$src" "$BACKUP_DIR/${project}_coordinates.db"
+    fi
+done
+
+# IRISVOICE — both copies
+cp -v Desktop/IRISVOICE/coordinates.db "$BACKUP_DIR/IRISVOICE_root.db"
+cp -v Desktop/IRISVOICE/bootstrap/coordinates.db "$BACKUP_DIR/IRISVOICE_bootstrap.db"
+
+echo "=== Backup complete: $BACKUP_DIR ==="
+echo "=== Summary ==="
+ls -lh "$BACKUP_DIR/"
+```
 
 ### Directory Structure
 
 ```
 ~/.mcm/
-├── coordinates.db          # Shared SQLite database (auto-created)
+├── coordinates.db          # Centralized DB for OpenCode (migrated from AGENT)
 ├── venv/                   # Python virtual environment
 │   ├── bin/                # Linux/macOS
 │   └── Scripts/            # Windows
+├── backups/                # Database backups
+│   ├── 20260517_120000/
+│   │   ├── AGENT_coordinates.db
+│   │   ├── CLI-Render_coordinates.db
+│   │   ├── Ember_coordinates.db
+│   │   ├── final-tower_coordinates.db
+│   │   ├── IRISVOICE_root.db
+│   │   └── IRISVOICE_bootstrap.db
+│   └── ...
+└── restore.sh              # Quick restore from latest backup
 ```
 
 ---
@@ -168,6 +286,134 @@ PYTHONPATH=~/MCM-EML-SDK2.0:~/AGENT python -m mcm.mcp --db ~/.mcm/coordinates.db
 # Or specify db path explicitly (avoids bootstrap dependency)
 python -m mcm.mcp --db ~/.mcm/coordinates.db
 ```
+
+---
+
+## 3.5 Per-Project Configuration — 5 Projects
+
+### Critical Rule: Each project has its own independent database.
+
+**NEVER consolidate databases across projects.** Each project has its own
+landmarks, pins, sessions, and event history unique to that domain.
+
+| # | Project | Path | DB Location | Config Files |
+|---|---------|------|-------------|--------------|
+| 1 | **AGENT** (dev workspace) | `~/AGENT` | `data/databases/coordinates.db` | `.opencode/opencode.json`, `CLAUDE.md`, `COMMANDCODE.md` |
+| 2 | **CLI-Render** | `~/Desktop/Apps/CLI-Render` | `data/databases/coordinates.db` | `.mcp.json`, `CLAUDE.md`, `Agent.md`, `CommandCode.md` |
+| 3 | **Ember** | `~/Desktop/Apps/Ember` | `data/databases/coordinates.db` | `.opencode/opencode.json`, `AGENT.md` |
+| 4 | **final-tower** | `~/Desktop/Apps/final-tower` | `data/databases/coordinates.db` | `.opencode/opencode.json`, `AGENT.md` |
+| 5 | **IRISVOICE** ⭐ | `~/Desktop/IRISVOICE` | `bootstrap/coordinates.db` | `.claude/settings.json`, `CLAUDE.md`, `AGENT.md` (create `COMMANDCODE.md`) |
+
+### 3.5.1 AGENT (Development Workspace)
+
+This is where the SDK lives. All system development happens here.
+
+- **MCP server**: `MCM-EML-SDK2.0/mcm/proxy_core.py` (auto-recording mode)
+- **DB**: `AGENT/data/databases/coordinates.db` (786 sessions, 4,481 events)
+- **Config**: `.opencode/opencode.json` needs SDK path update
+- **Files**: `CLAUDE.md`, `COMMANDCODE.md` need tool list and auto-recording updates
+
+### 3.5.2 CLI-Render
+
+- **MCP server**: Currently points to old SDK `MCM-EML-SDK/mcm/adapters/generic.py`
+- **DB**: `Desktop/Apps/CLI-Render/data/databases/coordinates.db` (484 KB)
+- **Config**: `.mcp.json` needs SDK path update to `MCM-EML-SDK2.0/mcm/proxy_core.py`
+- **Files**: `CLAUDE.md`, `Agent.md`, `CommandCode.md` all need tool list updates
+- **Note**: This project uses `.mcp.json` (Cursor format) instead of `opencode.json`
+
+### 3.5.3 Ember
+
+- **MCP server**: Currently points to old SDK `mcm-sdk` via WSL paths
+- **DB**: `Desktop/Apps/Ember/data/databases/coordinates.db` (632 KB)
+- **Config**: `.opencode/opencode.json` needs SDK path update from `mcm-sdk` to `MCM-EML-SDK2.0`
+- **Files**: `AGENT.md` only (no separate CLAUDE.md) — needs tool list update
+
+### 3.5.4 final-tower
+
+- **MCP server**: Currently points to old SDK `mcm-sdk` via WSL paths
+- **DB**: `Desktop/Apps/final-tower/data/databases/coordinates.db` (1.2 MB)
+- **Config**: `.opencode/opencode.json` needs SDK path update from `mcm-sdk` to `MCM-EML-SDK2.0`
+- **Files**: `AGENT.md` only (no separate CLAUDE.md) — needs tool list update
+
+### 3.5.5 IRISVOICE ⭐
+
+This project requires special attention due to duplicate DB files and outdated config.
+
+**Current State:**
+- **DB**: Two identical copies at:
+  - `Desktop/IRISVOICE/coordinates.db` (root — 4.0 MB, 106 sessions, 4,429 events)
+  - `Desktop/IRISVOICE/bootstrap/coordinates.db` (bootstrap — 4.0 MB, identical)
+- **MCP server**: `.claude/settings.json` points to **wrong paths** (`Desktop/dev/` — doesn't exist)
+- **Missing**: No `COMMANDCODE.md` file
+- **Orphaned**: `Desktop/IRISVOICE/data/databases/memory.db` WAL remnants (file itself is gone)
+
+**Required Fixes:**
+
+```
+Fix 1: Delete orphaned WAL remnants
+  rm Desktop/IRISVOICE/data/databases/memory.db-shm
+  rm Desktop/IRISVOICE/data/databases/memory.db-wal
+
+Fix 2: Symlink root DB to bootstrap DB (bootstrap is canonical)
+  cd Desktop/IRISVOICE
+  rm coordinates.db                          # remove root copy
+  ln -s bootstrap/coordinates.db coordinates.db  # symlink to bootstrap
+
+Fix 3: Update .claude/settings.json
+  - Change MCM_SDK_PATH: C:\Users\midas\MCM-EML-SDK2.0
+  - Change MCM_DB_PATH: bootstrap/coordinates.db (relative, correct)
+  - Fix all Desktop/dev/ references to Desktop/IRISVOICE/
+
+Fix 4: Create COMMANDCODE.md
+  - Copy template from AGENT's COMMANDCODE.md
+  - Update project-specific context (IRIS Voice project rules)
+  - Add auto-recording and unified EML signal descriptions
+
+Fix 5: Update CLAUDE.md
+  - Remove references to record_edit, record_create, record_test
+  - Add auto-recording section
+  - Add unified EML signal section
+  - Update tool list from 16 to 13 tools
+  - Keep all IRIS Voice-specific build rules intact
+```
+
+### 3.5.6 MCP Server Paths — Required Updates
+
+Each project's MCP config points to a different server path. All must be updated.
+
+| Project | Current Server Path | New Server Path |
+|---------|-------------------|-----------------|
+| AGENT | `mcm-sdk/...` (bootstrap) | `MCM-EML-SDK2.0/mcm/proxy_core.py` |
+| CLI-Render | `MCM-EML-SDK/mcm/adapters/generic.py` | `MCM-EML-SDK2.0/mcm/proxy_core.py` |
+| Ember | `mcm-sdk/...` (WSL path) | `MCM-EML-SDK2.0/mcm/proxy_core.py` |
+| final-tower | `mcm-sdk/...` (WSL path) | `MCM-EML-SDK2.0/mcm/proxy_core.py` |
+| IRISVOICE | `C:/Users/midas/.../Python313/Scripts/mcm-mcp.exe` | `MCM-EML-SDK2.0/mcm/proxy_core.py` |
+
+### 3.5.7 Template Files — Required Updates Across All Projects
+
+Every `CLAUDE.md`, `AGENT.md`, and `COMMANDCODE.md` across all 5 projects
+shares the same MCM-EML tool documentation section (embedded in project-specific
+context). These sections must be updated:
+
+| Change | Old | New |
+|--------|-----|-----|
+| Tool count | "All 16 tools" | "All 13 tools + auto-recording" |
+| record_edit | Listed as a tool | **Removed** — auto-recorded by proxy |
+| record_create | Listed as a tool | **Removed** — auto-recorded by proxy |
+| record_test | Listed as a tool | **Removed** — auto-recorded by proxy |
+| Proxy description | Generic proxy wrapper | Proxy with auto-recording + EML signal |
+| Signal description | MathEMLTree only | Unified: MathEMLTree → calibrated formula |
+| Compress description | Manual remember | Proxy auto-suggests when threshold met |
+
+**Files to update (14 total):**
+
+| Project | Files |
+|---------|-------|
+| AGENT | `CLAUDE.md`, `COMMANDCODE.md` |
+| CLI-Render | `CLAUDE.md`, `Agent.md`, `CommandCode.md` |
+| Ember | `AGENT.md` |
+| final-tower | `AGENT.md` |
+| IRISVOICE | `CLAUDE.md`, `AGENT.md` (**create** `COMMANDCODE.md`)
 
 ---
 
