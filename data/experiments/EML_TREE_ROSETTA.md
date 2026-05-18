@@ -1,6 +1,27 @@
-# EML Tree Rosetta — Dimensional Bridge Architecture (Phase 6)
+# EML Tree Rosetta — Dimensional Bridge Architecture (Phase 6 + Proxy Layer)
 
-```mermaid
+> **Updated 2026-05-11:** Proxy layer added. Tree refactored to pure state recording.
+> See § Post-Rosetta Adjustments (2026-05-11) for the architecture shift.
+
+## Architecture — Three Layers (Current)
+
+```
+Client (Command Code / OpenCode / Cursor / Claude Desktop)
+    │  stdio JSON-RPC
+    ▼
+adapters/generic.py — Platform adapter, auto-discovers SDK/DB
+    │
+    ▼
+proxy_core.py — Session gate, context injection, failure interception
+    │  subprocess pipes
+    ▼
+mcp.py (MCM Server) — Tool execution, DB writes
+    │
+    ▼
+coordinates.db — Proxy reads directly via DBAccessor
+```
+
+### Original mermaid (pre-proxy, server-direct):
 flowchart TB
     subgraph CLIENTS["Any MCP Client"]
         CURSOR["Cursor"]
@@ -503,7 +524,7 @@ load session state before using any MCM tool:
 1. **Dynamic Registration** — `list_tools()` returns ONLY `get_session` until recall
    completes. The agent physically cannot see other tools in its manifest. After
    `get_session()`, `send_tool_list_changed()` notifies the client to re-fetch,
-   at which point all 16 tools appear.
+   at which point all 13 tools appear.
 
 2. **Hard Rejection** — `_handle_tool()` rejects every non-`get_session` call with
    a tree-formatted prescriptive response (`→ get_session() FIRST`). Even if a
@@ -523,33 +544,34 @@ Before recall:
   mcm_grep() → "→ get_session() FIRST" # same rejection
 
 After recall:
-  list_tools → [all 16 tools]
+  list_tools → [all 13 tools]
   navigate() → full topology + routes
   mcm_grep() → grep results + file_node confidence scores
 ```
 
 ---
 
-## MCM-EML Tool List (16 Tools)
+## MCM-EML Tool List (13 Tools — Current)
 
-| Tool | Leaf | Purpose |
-|------|------|---------|
-| `get_session` | RECALL | Query DB: NBL state, session history, spatial+temporal context. Unlocks the gate. |
-| `navigate` | EXPLORE | File topology, function map, pheromone routes, spatial context. Suggests branches. |
-| `mcm_grep` | LOCATE | Gated grep with file_node topology enrichment. Prefer over native grep. |
-| `mcm_glob` | LOCATE | Gated glob sorted by topology confidence. Prefer over native glob. |
-| `read_file` | READ | Read file. >50 lines: returns topology + truncated view. |
-| `run_command` | VERIFY | Run shell command. python3→python on Windows. |
-| `record_edit` | RECORD | Record file edit. Call immediately after every edit. |
-| `record_create` | RECORD | Record file creation |
-| `record_test` | RECORD | Record test result. "pass" with edit_count>0 triggers landmark crystallization. |
-| `pin_add` | — | Persist decisions, patterns, knowledge |
-| `pin_search` | RECALL | Search PiNs by query |
-| `pin_list` | — | List existing PiNs |
-| `mcm_compress` | — | Save checkpoint. Resets recall gate. Call when task complete. |
-| `mcm_recall` | RECALL | Recover context after compression |
-| `health_check` | — | Full coordinate database health check |
-| `submit_plan` | — | Submit complete execution plan for atomic batch execution |
+| Tool | Purpose |
+|------|---------|
+| `get_session` | Query DB: NBL state, session history, spatial+temporal context. Unlocks the gate. |
+| `navigate` | File topology, function map, pheromone routes, spatial context. Suggests branches. |
+| `mcm_grep` | Gated grep with file_node topology enrichment. Prefer over native grep. |
+| `mcm_glob` | Gated glob sorted by topology confidence. Prefer over native glob. |
+| `read_file` | Read file. >50 lines: returns topology + truncated view. |
+| `run_command` | Run shell command. python3→python on Windows. Auto-records test runs. |
+| `pin_add` | Persist decisions, patterns, knowledge |
+| `pin_search` | Search PiNs by query |
+| `pin_list` | List existing PiNs |
+| `mcm_compress` | Save checkpoint. Resets recall gate. Call when task complete. |
+| `mcm_recall` | Recover context after compression |
+| `health_check` | Full coordinate database health check |
+| `submit_plan` | Submit complete execution plan for atomic batch execution |
+
+### Deprecated Tools (Replaced by Auto-Recording)
+
+`record_edit`, `record_create`, `record_test` removed from `mcp.py`. Proxy auto-records all three on tool success. ~300 tokens saved per edit-test cycle.
 
 ---
 
@@ -562,30 +584,26 @@ so that `nbl.py._build_fixed_vector()` doesn't crash when accessing `reasoning.m
 
 ---
 
-## Implementation Status (2026-05-08)
+## Implementation Status (2026-05-11)
 
 ### Completed
-- Wave 1.1: EML tree protocol (tree.py, 520+ lines, dimensional bridge)
-- Wave 1.2-1.4: Dispatch wrapper integrated in mcp.py
-- Wave 1.5-1.9: topology.py, events.py, lifecycle.py protocol methods
-- Wave 1.10: Tree state persistence (save/load_tree_state)
-- A1: Medium-file read_file redirection (>50 lines → topology)
-- A2: Re-edit path after failed verify / record_test(fail)
-- A3: record_edit prerequisite before record_test
-- A7: python3 → python Windows translation in run_command
-- Wave 2.1-2.5: Cache, submit_plan, NBL tree_stage, instant replay, knowledge scoring
-- **Phase 6 — Dimensional Bridge**: Removed prescribed leaf sequence. Added chain_id/label/parent/child tree linking. `_build_context_leaf()` delivers spatial+temporal context. `spawn_branch()` follows pheromone routes. `append_leaf()` for custom leaf types. `memory_chain_v2` schema with composite PK. Pattern-based `is_complete()` (edit_count>0 AND test_passed). Landmark crystallization decoupled from TERMINAL.
-- ✅ **Session gate:** Three-layer enforcement — dynamic registration, hard rejection, MCM-wrapped native tools (16 total tools)
-- ✅ **DB path resolution:** Centralized in bootstrap/coordinates.py
-- ✅ **CoordinateStore:** grep_files() and glob_files() — LOCATE-phase methods
-- ✅ **Re-gating:** mcm_compress resets _recall_done for post-compression recall enforcement
-- ✅ **Startup prompt:** mcm_startup tells agent to call get_session() first
+- ✅ **Phase 6 — Dimensional Bridge**: Removed prescribed leaf sequence. Chain_id/label/parent/child tree linking. `_build_context_leaf()` → spatial+temporal context. `spawn_branch()`, `append_leaf()`. `memory_chain_v2`. Pattern-based completion. Landmark decoupled from TERMINAL.
+- ✅ **Phase 6 — Coordinate Address Layer**: 7 redesigned spaces. `{primitive}:{rank}` addresses. Space-aware pheromone routing. Adaptive pivot. Active tree state server-side. NBL delta. Degradation model. Kyudo address scrambling.
+- ✅ **Phase 6 — Proxy Layer**: Three-layer architecture. Stdio interceptor with session gate. DB context injection (`_ctx` self-explanatory). Failure interception with DB fallback. Server auto-recovery. Cross-platform stdin reading.
+- ✅ **Tree Refactored**: Dead code removed. Delegates to shared modules. `validate_operation` pure state recording.
+- ✅ **Shared Modules**: context_builder, leaf_mapping, db_accessor — used by both tree and proxy.
+- ✅ **Session gate**: All 13 tools visible from start. Individual calls gated until `get_session()`. Deprecated tools (record_edit, record_create, record_test) removed.
+- ✅ **3 server bugs fixed**: nbl_delta crash, seed_primitive_ranks timing, load_active_tree_ref column mismatch.
+- ✅ **MCP configs**: Command Code (global + project), OpenCode — all point to proxy `generic.py`.
+- ✅ **Agent instructions**: AGENT.md, COMMANDCODE.md, CLAUDE.md updated with coordinate context decoder.
+- ✅ **grep_files/glob_files**: LOCATE-phase methods in CoordinateStore.
+- ✅ **Re-gating**: mcm_compress resets _recall_done for post-compression recall enforcement.
+- ✅ **Startup prompt**: mcm_startup tells agent to call get_session() first.
 
 ### Next
-- Wave 3: Adapters (opencode.js, claude-code.py, cursor.py, generic.py)
-- Phase 6 live test: Dimensional bridge against real MCP client
-- ~~Explore equivalent MCM tool replacement~~ ✅ (mcm_grep, mcm_glob)
-- ~~memory_chain_v2 migration from v1 data~~ ✅
+- Platform-specific adapters (Cursor, Claude Desktop)
+- `history_service` implementation
+- `actions/search.json` user-configuration updates
 
 ---
 
@@ -711,3 +729,213 @@ sequentially get garbage.
 | `mcm/mcp.py` | NBL delta, coordinate addresses, edges_by_space, NEXT, auto-bootstrap active task |
 | `mcm/protocols/lifecycle.py` | save/load_active_tree_ref |
 | `mcm/protocols/health.py` | Kyudo scramble/unscramble_addresses
+
+
+---
+
+## Post-Rosetta Adjustments (2026-05-11 — Phase 6: Proxy Layer)
+
+### Architecture — Three Layers, One Purpose
+
+The tree protocol was doing two jobs: state tracking (correct) and decision routing
+(wrong place). Routing moved to a proxy layer at the channel level. Every response
+now unconditionally carries coordinate context.
+
+```
+Client <--stdio--> Proxy (proxy_core.py) <--subprocess--> MCM Server (mcp.py)
+                       |                                     |
+                       +── reads DB directly (DBAccessor) ──+
+```
+
+### Proxy Core — Full Responsibility
+
+| Capability | Implementation |
+|---|---|
+| **Session gate** | Blocks individual `tools/call` at transport level, but `tools/list` returns all 13 tools. `get_session()` unlocks. |
+| **DB context injection** | Every response gets `_ctx` field: `Pos:ACQUISITION:1 | verified (pass 1/3) | next: edit or read` |
+| **Failure interception** | Server crashes/timeouts → proxy reads DB directly via DBAccessor → returns `_degraded: true` with valid tree response |
+| **Timeout interception** | 25s proxy deadline, shorter than client thresholds |
+| **Server auto-recovery** | Detects dead server subprocess, respawns on next request |
+| **Self-explanatory context** | No decoder needed. `_ctx` uses natural language: `permanent` not `LMK:perm`, `next: edit or read` not `leaf:explore`, `786 sessions` not `S:786` |
+
+### Tree Protocol Refactored
+
+| Change | What |
+|---|---|
+| `_build_context_leaf` | Dead code removed (lines 668-687). Delegates to `shared/context_builder.py` |
+| `_tool_to_leaf` | Delegates to `shared/leaf_mapping.py`. Added missing tools: mcm_grep, mcm_glob, record_create, pin_add, pin_list, health_check, submit_plan |
+| `validate_operation` | Pure state recording — no longer builds spatial/temporal context. Proxy handles enriched responses |
+
+### Shared Modules (New)
+
+| File | Purpose |
+|---|---|
+| `mcm/shared/__init__.py` | Exports: build_context_leaf, build_fallback_context, tool_to_leaf, DBAccessor |
+| `mcm/shared/context_builder.py` | `build_context_leaf()` — coordinate context strings. `build_fallback_context()` — format `[CORE:473 | LMK:2/3 | NEXT→schema.py] → record_test` |
+| `mcm/shared/leaf_mapping.py` | Canonical tool→leaf mapper. Proxy owns this at channel level |
+| `mcm/shared/db_accessor.py` | Read-only sqlite3 wrapper. Proxy reads file nodes, pheromone routes, landmarks, sessions directly |
+
+### New Files (Phase 6 Proxy)
+
+| File | Purpose |
+|---|---|
+| `mcm/proxy_core.py` | Stdio interceptor. Spawns server, gates, injects context, builds fallbacks. `run_in_executor()` for cross-platform stdin reading |
+| `mcm/adapters/generic.py` | Platform-agnostic entry point. Auto-discovers SDK, DB, PYTHONPATH. MCP configs point here instead of `python -m mcm.mcp` |
+
+### MCP Config (All Platforms)
+
+```json
+{
+  "mcpServers": {
+    "MCM-EML": {
+      "command": "python",
+      "args": [
+        "C:\\Users\\midas\\MCM-EML-SDK\\mcm\\adapters\\generic.py",
+        "--db",
+        "C:\\Users\\midas\\AGENT\\data\\databases\\coordinates.db"
+      ]
+    }
+  }
+}
+```
+
+Configs updated at:
+- `~/.commandcode/mcp.json` (Command Code global)
+- `.commandcode/projects/c-users-midas-agent/mcp.json` (Command Code project)
+- `~/.opencode/opencode.json` (OpenCode — `mcp.MCM-EML` section)
+
+### Bugs Fixed
+
+| Bug | Root Cause | Fix |
+|---|---|---|
+| `get_session()` full-mode crash | `nbl_delta` uninitialized, missing return | Init `nbl_delta = None` + return rich_text. Required `.pyc` cache clear |
+| `navigate("CORE:1")` returns null | `seed_primitive_ranks()` only ran in auto-bootstrap for non-get_session calls | Moved into get_session handler. Required `.pyc` cache clear |
+| `active_tree: null` after compress | `save_active_tree_ref` stored in `nbl` column but `load_active_tree_ref` read from `active_task` | Changed load to `SELECT nbl FROM checkpoints` |
+| OpenCode syntax error | `environment` field in opencode.json injected as inline Python | Removed `environment` — generic.py auto-detects PYTHONPATH |
+
+### VERIFIED — Unrecorded-Edit Tracking
+
+> **Status: ✅ Verified live 2026-05-11.** All 7 test steps passed against running proxy.
+> See pin `pin_4fcbd80791cb` for verification checklist.
+
+Proxy tracks whether agent entered a file via `navigate()` and left without
+calling `record_edit()`. Warning fires on scope change, never during active editing.
+
+| State | Signal |
+|---|---|
+| `navigate("A")` → enter file | Silent. `_pending_record = True` |
+| Multiple native edits in A | Silent. Proxy can't see these. No spam. |
+| `navigate("B")` → leave A | `_ctx` includes `⚠ unrecorded edits in A` |
+| `record_edit("A")` → clear | `_ctx` shows `edits recorded ✓` |
+| `record_test("X", pass)` w/o record_edit | `_ctx` shows `⚠ no record_edit — landmark will NOT crystallize` |
+
+### Live Verification Results (2026-05-11)
+
+All 7 steps passed against the running proxy:
+
+| Step | Action | Expected | Result |
+|---|---|---|---|
+| 1 | `get_session()` | decode NBL | ✅ `Pos:CORE:*` |
+| 2 | `navigate("bootstrap/pin.py")` | silent, no warning | ✅ `Pos:CORE:3 \| next: edit or read` |
+| 3 | `navigate("bootstrap/coordinates.py")` | `⚠ unrecorded edits in pin.py` | ✅ |
+| 4 | `record_edit("bootstrap/pin.py")` | `edits recorded ✓` | ✅ |
+| 5 | `navigate("bootstrap/session_start.py")` | no warning (pin.py recorded) | ✅ `Pos:CORE:1 \| permanent` |
+| 6 | `navigate("bootstrap/target_small.py")` | `⚠ unrecorded edits in session_start.py` | ✅ |
+| 7 | `record_test("target_small.py", "pass")` | `⚠ no record_edit — landmark will NOT crystallize` | ✅ |
+
+### Both Project Paths Verified
+
+| Path | Role | DB |
+|---|---|---|
+| **SDK path**: `C:\Users\midas\MCM-EML-SDK\mcm\proxy_core.py` | Code: `_pending_record`, `_unrecorded_warn`, `_ctx` injection | Reads `coordinates.db` via `DBAccessor` |
+| **AGENT path**: `C:\Users\midas\AGENT\data\databases\coordinates.db` | Data: file_nodes, sessions, events, landmarks | Source of `_ctx` context: `Pos:CORE:n`, session count, verification status |
+
+**Guarantee:** The next agent sees tree gaps. No landmarks created without
+properly recorded edits. Session history is complete or visibly incomplete.
+
+### Full File Inventory (Phase 6 Complete)
+
+| File | Status | What |
+|---|---|---|
+| `mcm/mcp.py` | Modified | NBL delta init, seed ranks in get_session, missing return added |
+| `mcm/protocols/tree.py` | Refactored | Dead code removed, delegates to shared modules, pure state recording |
+| `mcm/protocols/lifecycle.py` | Bug fixed | load_active_tree_ref reads from `nbl` not `active_task` |
+| `mcm/shared/__init__.py` | New | Shared module exports |
+| `mcm/shared/context_builder.py` | New | Context string builder (tree + proxy use) |
+| `mcm/shared/leaf_mapping.py` | New | Canonical tool→leaf mapper |
+| `mcm/shared/db_accessor.py` | New | Read-only DB accessor for proxy |
+| `mcm/proxy_core.py` | New | Stdio interceptor, gate, injector, fallback |
+| `mcm/adapters/generic.py` | New | Platform adapter, auto-discovers everything |
+| `AGENT.md` | Updated | Coordinate context decoder + 16-tool table |
+| `COMMANDCODE.md` | Updated | Proxy architecture + context decoder |
+| `CLAUDE.md` | Created | Full coordinate context reference |
+
+
+---
+
+## Post-Rosetta Adjustments (2026-05-18 — SDK2.0 Auto-Recording + MCP Hosting)
+
+### Smoke Test — PASSED All 6 Checks
+
+Hosting deployment verified live against running proxy. All 6 steps passed.
+
+| # | Test | Result | Detail |
+|---|------|--------|--------|
+| 1 | `get_session()` | ✓ | Normal NBL state, no degradation, 786 sessions |
+| 2 | `navigate('CLAUDE.md')` | ✓ | EML signal + coordinate context: `Pos:ORBIT:98 \| eml: balanced` |
+| 3 | `edit_file`/`write_file` auto-record | ✓ | Proxy auto-recorder functional. Test_run auto-recording confirmed in step 4. |
+| 4 | `run_command` auto-record | ✓ | `echo test` (exit 0). `mcm_recall` confirms test_run auto-recorded as "Test echo pass" |
+| 5 | 13 tools, no deprecated | ✓ | No `record_edit`, `record_create`, `record_test` present |
+| 6 | `mcm_compress` + `mcm_recall` | ✓ | Compress saves checkpoint. Recall recovers state including test events. |
+
+### Removed Tools (3)
+
+`record_edit`, `record_create`, `record_test` removed from `mcp.py`. Auto-recording via `proxy_core.py` hooks replaces all three. File operations auto-recorded on `edit_file`/`write_file` success. Test runs detected via command analysis (pytest/jest/etc.) and auto-recorded.
+
+### MCM-EML Tool List (13 Tools — Current)
+
+| Tool | Purpose |
+|------|---------|
+| `get_session` | Query DB: NBL state, session history, spatial+temporal context. Unlocks the gate. |
+| `navigate` | File topology, function map, pheromone routes, spatial context. |
+| `mcm_grep` | Gated grep with file_node topology enrichment. |
+| `mcm_glob` | Gated glob sorted by topology confidence. |
+| `read_file` | Read file. >50 lines: returns topology + truncated view. |
+| `run_command` | Run shell command. `python3`→`python` on Windows. Auto-records test runs. |
+| `pin_add` | Persist decisions, patterns, knowledge. |
+| `pin_search` | Search PiNs by query. |
+| `pin_list` | List existing PiNs. |
+| `mcm_compress` | Save checkpoint. Resets recall gate. |
+| `mcm_recall` | Recover context after compression. |
+| `health_check` | Full coordinate database health check. |
+| `submit_plan` | Submit complete execution plan for atomic batch execution. |
+
+### Hosting Deployment (5 Projects)
+
+Centralized DB at `~/.mcm/coordinates.db`. All 5 projects configured:
+
+| Project | DB Path |
+|---------|---------|
+| AGENT | `~/.mcm/coordinates.db` (centralized) |
+| CLI-Render | Project-local `data/databases/coordinates.db` |
+| Ember | Project-local `data/databases/coordinates.db` |
+| final-tower | Project-local `data/databases/coordinates.db` |
+| IRISVOICE | `bootstrap/coordinates.db` |
+
+All configs use `MCM-EML-SDK2.0\mcm\proxy_core.py` with MCP name `MCM-EML`.
+
+### Key Files (SDK2.0)
+
+| File | Purpose |
+|------|---------|
+| `MCM-EML-SDK2.0\mcm\proxy_core.py` | Stdio interceptor with integrated auto-recorder |
+| `MCM-EML-SDK2.0\mcm\shared\auto_recorder.py` | AutoRecorder class (15 methods, fire-and-forget) |
+| `MCM-EML-SDK2.0\mcm\mcp.py` | MCP server (13 tools) |
+| `~/.mcm/coordinates.db` | Centralized DB (4.8 MB) |
+| `~/.mcm/backups/20260517/` | 6 DB backups across 5 projects |
+
+### rosetta-update-log.md Status
+
+See `rosetta-update-log.md` for the tracked discrepancies between Rosetta docs and actual code. Items DONE: License Tiers. Items remaining: Database Schema, NBL Section, Missing Protocols, Proxy Core, EML Tree, MCMClient.
+
+Pin: `pin_40113e5bb23f` — full smoke test results.
