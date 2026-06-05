@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caducean-harness"
+version = "0.1.0"
+description = "A/B testing harness for the Caducean engine. Internal research tooling — not for distribution."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Proprietary"}
+authors = [{name = "Midas / IRISVOICE Research"}]
+# The kernel must be installed first. See README for the 2-line install.
+dependencies = [
+    "caducean-kernel",
+]
+
+[project.optional-dependencies]
+# Gate 4 uses Chutes / Ollama. Both backends use the stdlib urllib, so there
+# are no extra runtime deps — but the keys still need to be in .env.
+llm = []
+dev = ["pytest>=7"]
+
+[project.scripts]
+# Registers the `caducean-harness` shell command (the one referenced in the README).
+caducean-harness = "caducean_harness.harness:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["caducean_harness*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
