@@ -1,0 +1,47 @@
+# npm cache leak (WSL path issue)
+C:\Users/
+
+# npm
+node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# IRIS coordinate database (runtime, machine-specific)
+data/databases/
+coordinates.db
+bootstrap/__pycache__/
+bootstrap/debug.log
+bootstrap/signals/
+bootstrap/coordinates.db.backup
+
+# Session cache
+.session_edits_cache.json
+
+# Secrets — NEVER commit these
+.env
+.env.*
+secrets/
+*.secret
+*.key
+
+# Python build/cache artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Caducean: runtime artifacts and one-off diagnostic scripts (not source)
+caducean_harness/_avast_/
+caducean_harness/_debug/
+caducean_harness/_status_check.py
+caducean_harness/_inspect_crashes.py
+caducean_harness/_v1_v2_report.py
