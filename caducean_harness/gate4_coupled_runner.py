@@ -58,10 +58,27 @@ Usage:
 
 from __future__ import annotations
 
+# --- Path setup (mirror cycle_runner.py so this file can be run directly) ---
+# This file is launched as a subprocess by launch_cycle_c1.py, but the
+# subprocess starts with a fresh sys.path. We need to add the kernel
+# src directory so `from caducean_kernel import ...` resolves.
 import argparse
 import json
 import math
 import sys
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent  # AGENT/caducean_harness/
+_ROOT = _HERE.parent  # AGENT/
+_KERNEL_SRC = _ROOT / "caducean_kernel" / "src"
+for p in (str(_ROOT), str(_KERNEL_SRC)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from env_loader import load_env
+
+load_env()
+
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
