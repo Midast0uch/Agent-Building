@@ -368,18 +368,31 @@ class CaduceanEngine:
         """Apply the action's effect to (x, y, u) and advance xi.
 
         The Duffing update rules (Ch. 2.4):
-          EXPAND:   x += 1; u += s * cos(xi)
-          COMPRESS: y += 1; u -= s * sin(xi)
+          EXPAND:   x += 1; u += s * cos(xi)        + Duffing restoring force
+          COMPRESS: y += 1; u -= s * sin(xi)        + Duffing restoring force
           CONTINUE: x, y, u unchanged
           xi (always): (xi + balance * s) mod 2pi
 
         Restoring force (Ch. 2.2 + 2.6, Lyapunov stability):
           F(u) = a*u - b*u^3
-          u    -= gamma * F(u)
+          u    += gamma * F(u)        # F points TOWARD the nearest attractor
         This pulls u toward the nearest attractor at u* = +/- sqrt(a/b),
         which is the signature property of the Duffing oscillator.
         Without this term, u is a bounded random walk on the circle and
         the limit cycle is not guaranteed to exist.
+
+        Why += and not -=?  F(u) is defined so that F > 0 in (0, 1)
+        (force toward the +1 attractor) and F < 0 in (-1, 0) (force
+        toward the -1 attractor). See `duffing_force` docstring and
+        test_duffing_force_pushes_toward_nearest_attractor. The +
+        sign makes the update move u TOWARD the attractor; the - sign
+        would push u away, causing the divergence that
+        test_consistent_failure_does_not_diverge was written to catch.
+
+        Why apply only on EXPAND/COMPRESS?  test_phase_advances_even_
+        under_continue asserts u is unchanged on CONTINUE. The
+        restoring force is part of the per-action update, not a
+        separate "always on" mechanism.
         """
         state = self._states[session_id]
 
@@ -391,11 +404,12 @@ class CaduceanEngine:
             state.u -= state.s * math.sin(state.xi)
         # CONTINUE: no change to x, y, u
 
-        # Duffing restoring force: F(u) = a*u - b*u^3 points toward the
-        # nearest attractor. Subtract gamma * F(u) to pull u back.
-        if self.config.duffing_gamma > 0.0:
+        # Duffing restoring force: F(u) = a*u - b*u^3. F is the force
+        # vector toward the nearest attractor, so we ADD gamma*F to u.
+        # Applied only on EXPAND/COMPRESS (per test spec).
+        if action != Action.CONTINUE and self.config.duffing_gamma > 0.0:
             F = self.config.a * state.u - self.config.b * state.u**3
-            state.u -= self.config.duffing_gamma * F
+            state.u += self.config.duffing_gamma * F
 
         self.advance_phase(session_id, balance)
 
