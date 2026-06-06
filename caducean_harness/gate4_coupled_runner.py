@@ -294,12 +294,22 @@ COUPLED_CONDITION_PRESETS = {
 #
 # Naming convention: "counter_<engine_condition_id>". The postprocessor
 # matches them by (scenario, seed) and computes efficiency.
-def _with_policy(engine_cfg_fn, policy: str):
-    """Return a factory that produces a CoupledConfig with overridden policy."""
+def _with_policy(engine_cfg_fn, policy: str, new_condition_id: str = None):
+    """Return a factory that produces a CoupledConfig with overridden policy.
+
+    If ``new_condition_id`` is given, also rewrite ``cfg.condition_id`` —
+    this is how the counter presets get their ``counter_`` prefix
+    (e.g. ``coupled_3_3_gemma4`` -> ``counter_coupled_3_3_gemma4``).
+    Without this, the postprocessor's pairing rule (engine vs counter
+    on the same (scenario, seed)) cannot distinguish them and the
+    counter file looks like a duplicate of the engine condition.
+    """
 
     def factory() -> CoupledConfig:
         cfg = engine_cfg_fn()
         cfg.policy = policy
+        if new_condition_id is not None:
+            cfg.condition_id = new_condition_id
         return cfg
 
     return factory
@@ -309,7 +319,9 @@ def _with_policy(engine_cfg_fn, policy: str):
 for _engine_id, _engine_fn in list(COUPLED_CONDITION_PRESETS.items()):
     _counter_id = "counter_" + _engine_id
     if _counter_id not in COUPLED_CONDITION_PRESETS:
-        COUPLED_CONDITION_PRESETS[_counter_id] = _with_policy(_engine_fn, "counter")
+        COUPLED_CONDITION_PRESETS[_counter_id] = _with_policy(
+            _engine_fn, "counter", _counter_id
+        )
 
 
 # --- The runner ------------------------------------------------------------

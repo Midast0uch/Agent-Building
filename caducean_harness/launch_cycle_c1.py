@@ -116,6 +116,36 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 # --- Single-trial execution ------------------------------------------------
 
 
+def already_done(out_path: Path, condition: str, scenario: str, seed: int) -> bool:
+    """Check if a (condition, scenario, seed) trial is already in the JSONL.
+
+    Used to resume a killed cycle without redoing completed trials.
+    """
+    if not out_path.exists():
+        return False
+    import json as _json
+
+    try:
+        with open(out_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    r = _json.loads(line)
+                except _json.JSONDecodeError:
+                    continue
+                if (
+                    r.get("condition") == condition
+                    and r.get("scenario") == scenario
+                    and r.get("seed") == seed
+                ):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def run_one_trial(
     condition: str,
     scenario: str,
@@ -123,8 +153,16 @@ def run_one_trial(
     out_path: Path,
     log_path: Path,
     stdout_path: Path,
+    skip_existing: bool = False,
 ) -> int:
-    """Run one coupled trial. Returns the subprocess exit code."""
+    """Run one coupled trial. Returns the subprocess exit code.
+
+    If skip_existing is True and the (condition, scenario, seed) is
+    already in out_path, return 0 immediately without launching.
+    """
+    if skip_existing and already_done(out_path, condition, scenario, seed):
+        return 0
+
     cmd = [
         sys.executable,
         "gate4_coupled_runner.py",
@@ -161,8 +199,13 @@ def run_cycle(
     log_path: Path,
     stdout_path: Path,
     label: str,
+    skip_existing: bool = False,
 ) -> None:
-    """Run a full C1 cycle (engine or counter)."""
+    """Run a full C1 cycle (engine or counter).
+
+    If ``skip_existing`` is True, trials already present in ``out_path``
+    are skipped (the trial is reported as [SKIP] and exit_code=0).
+    """
     n_trials = len(conditions) * len(scenarios) * seeds
     print(f"\n{'=' * 72}")
     print(f"  {label}")
@@ -172,10 +215,12 @@ def run_cycle(
     print(f"  Trials:     {n_trials}")
     print(f"  Output:     {out_path}")
     print(f"  Stdout:     {stdout_path}")
+    print(f"  Skip-existing: {skip_existing}")
     print(f"{'=' * 72}\n")
 
     trial_num = 0
     start_time = time.time()
+    n_skipped = 0
 
     for condition in conditions:
         print(f"\n>>> Condition: {condition}")
@@ -183,6 +228,13 @@ def run_cycle(
             for seed in range(seeds):
                 trial_num += 1
                 elapsed = time.time() - start_time
+                if skip_existing and already_done(out_path, condition, scenario, seed):
+                    n_skipped += 1
+                    print(
+                        f"  [{trial_num}/{n_trials}] {condition}/{scenario}/seed={seed} "
+                        f"(elapsed: {elapsed / 60:.1f} min) [SKIP — already in {out_path.name}]"
+                    )
+                    continue
                 print(
                     f"  [{trial_num}/{n_trials}] {condition}/{scenario}/seed={seed} "
                     f"(elapsed: {elapsed / 60:.1f} min)"
@@ -195,6 +247,7 @@ def run_cycle(
                     out_path=out_path,
                     log_path=log_path,
                     stdout_path=stdout_path,
+                    skip_existing=skip_existing,
                 )
 
                 if exit_code != 0:
@@ -210,7 +263,8 @@ def run_cycle(
             time.sleep(CONDITION_COOLDOWN_S)
 
     print(
-        f"\n{label} done. Trials: {trial_num}. Elapsed: {(time.time() - start_time) / 60:.1f} min"
+        f"\n{label} done. Trials: {trial_num}. Skipped: {n_skipped}. "
+        f"Elapsed: {(time.time() - start_time) / 60:.1f} min"
     )
 
 
@@ -236,6 +290,11 @@ def main() -> int:
         type=int,
         default=DEFAULT_SEEDS,
         help=f"Number of seeds per (condition, scenario). Default: {DEFAULT_SEEDS}.",
+    )
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="Skip (condition, scenario, seed) trials already present in output JSONL.",
     )
     args = parser.parse_args()
 
@@ -263,6 +322,7 @@ def main() -> int:
             log_path=engine_log,
             stdout_path=engine_stdout,
             label="C1 SMOKE (1 trial)",
+            skip_existing=args.skip_existing,
         )
         return 0
 
@@ -276,6 +336,7 @@ def main() -> int:
             log_path=engine_log,
             stdout_path=engine_stdout,
             label="C1 ENGINE (5 conditions x 7 scenarios x N seeds)",
+            skip_existing=args.skip_existing,
         )
 
     if not args.no_counter:
@@ -287,6 +348,7 @@ def main() -> int:
             log_path=counter_log,
             stdout_path=counter_stdout,
             label="C1 COUNTER (5 conditions x 7 scenarios x N seeds)",
+            skip_existing=args.skip_existing,
         )
 
     print(f"\nAll C1 runs done. Postprocess with:")
