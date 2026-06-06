@@ -251,6 +251,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--interleave-seed", type=int, default=0, help="Seed for interleave shuffle."
     )
+    p.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help=(
+            "Resume mode: read existing JSONL at --out and skip any "
+            "(cond, scen, seed) triples already present. Preserves the "
+            "existing file (does NOT unlink)."
+        ),
+    )
     args = p.parse_args(argv)
 
     # Filter conditions / scenarios
@@ -273,6 +282,37 @@ def main(argv: list[str] | None = None) -> int:
     queue = build_trial_queue(conds, scens, args.seeds)
     if args.smoke:
         queue = queue[:1]
+
+    # Resume mode: drop any (cond, scen, seed) triple already in the output
+    # JSONL. This is the standard pattern when a long cycle was killed and
+    # we want to finish it without re-running completed trials.
+    if args.skip_existing:
+        done: set[tuple[str, str, int]] = set()
+        if args.out.exists():
+            with args.out.open("r", encoding="utf-8") as f_existing:
+                for line in f_existing:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        d = json.loads(line)
+                    except json.JSONDecodeError:
+                        # Mid-write or corrupt line; ignore.
+                        continue
+                    key = (
+                        d.get("condition"),
+                        d.get("scenario"),
+                        d.get("seed"),
+                    )
+                    if all(k is not None for k in key):
+                        done.add(key)  # type: ignore[arg-type]
+        before = len(queue)
+        queue = [t for t in queue if t not in done]
+        print(
+            f"Resume mode: {len(done)} trials already in {args.out.name}, "
+            f"skipped. {len(queue)} remaining (from {before})."
+        )
+
     print(
         f"Queue: {len(queue)} trials, batch_size={args.batch_size}, cooldown={args.cooldown_s}s"
     )
@@ -291,8 +331,11 @@ def main(argv: list[str] | None = None) -> int:
     args.log.parent.mkdir(parents=True, exist_ok=True)
 
     # Clear output for a fresh cycle (we archive v1 separately).
-    args.out.unlink(missing_ok=True)
-    args.log.unlink(missing_ok=True)
+    # In resume mode (--skip-existing) we preserve both the JSONL and the log
+    # so the resumed cycle appends to the existing data.
+    if not args.skip_existing:
+        args.out.unlink(missing_ok=True)
+        args.log.unlink(missing_ok=True)
 
     overall_t0 = time.time()
     with (
