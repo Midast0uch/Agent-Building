@@ -311,3 +311,195 @@ def test_compute_q_trajectory_length_matches_traj():
     assert q_traj[-1] == 0.0
     # Step 1 is pure expansion
     assert abs(q_traj[1] - 5 / 6) < 1e-9
+
+
+# ── v3.3: _topo_bias action_classifier override ─────────────────────
+#
+# v3.3 PREVENTS topology violations by overriding the LLM's action
+# when the system is in a lone-kink state (|Q| > 0.70). The bias only
+# fires when the LLM would make things WORSE (Q>0 and chose EXPAND, or
+# Q<0 and chose COMPRESS). When the LLM is already self-correcting
+# (Q>0 and chose COMPRESS), the bias is a no-op.
+
+
+def test_topo_bias_no_override_at_balanced_state():
+    """Balanced state (Q=0): no override regardless of LLM action."""
+    from gate4_runner import _topo_bias, _TOPO_BIAS_THRESHOLD
+    from caducean_kernel import Action
+
+    # x=5, y=5 -> Q=0
+    action, label = _topo_bias(Action.EXPAND, 5, 5)
+    assert action == Action.EXPAND
+    assert label is None
+
+    action, label = _topo_bias(Action.COMPRESS, 5, 5)
+    assert action == Action.COMPRESS
+    assert label is None
+
+
+def test_topo_bias_no_override_at_moderate_q():
+    """Q below 0.70: no override. The LLM's action is kept."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    # x=2, y=0 -> Q = 2/3 ≈ 0.67 (below 0.70)
+    action, label = _topo_bias(Action.EXPAND, 2, 0)
+    assert action == Action.EXPAND
+    assert label is None
+
+
+def test_topo_bias_overrides_expand_when_q_high():
+    """Q > 0.70 + LLM chose EXPAND -> override to COMPRESS."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    # x=3, y=0 -> Q = 3/4 = 0.75 (above 0.70)
+    action, label = _topo_bias(Action.EXPAND, 3, 0)
+    assert action == Action.COMPRESS
+    assert label is not None
+    assert "EXPAND->COMPRESS" in label
+    assert "+0.75" in label
+
+
+def test_topo_bias_no_override_when_self_correcting():
+    """Q > 0.70 + LLM chose COMPRESS (self-correcting): no override."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    # x=3, y=0 -> Q = 0.75, but LLM chose COMPRESS (good direction)
+    action, label = _topo_bias(Action.COMPRESS, 3, 0)
+    assert action == Action.COMPRESS
+    assert label is None
+
+
+def test_topo_bias_overrides_compress_when_q_low():
+    """Q < -0.70 + LLM chose COMPRESS -> override to EXPAND."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    # x=0, y=3 -> Q = -3/4 = -0.75 (below -0.70)
+    action, label = _topo_bias(Action.COMPRESS, 0, 3)
+    assert action == Action.EXPAND
+    assert label is not None
+    assert "COMPRESS->EXPAND" in label
+    assert "-0.75" in label
+
+
+def test_topo_bias_undefined_when_x_y_zero():
+    """x=y=0: Q is undefined, no override."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    action, label = _topo_bias(Action.EXPAND, 0, 0)
+    assert action == Action.EXPAND
+    assert label is None
+
+
+def test_topo_bias_continue_action_passes_through():
+    """CONTINUE action: no override. Only EXPAND/COMPRESS get the bias."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    # x=5, y=0 (high Q) but LLM chose CONTINUE
+    action, label = _topo_bias(Action.CONTINUE, 5, 0)
+    assert action == Action.CONTINUE
+    assert label is None
+
+
+def test_topo_bias_threshold_is_configurable():
+    """The threshold parameter can be tightened or loosened."""
+    from gate4_runner import _topo_bias
+    from caducean_kernel import Action
+
+    # At default 0.70, x=2,y=0 (Q=0.67) is below threshold -> no override
+    action, _ = _topo_bias(Action.EXPAND, 2, 0)
+    assert action == Action.EXPAND
+
+    # With a tighter threshold of 0.5, x=2,y=0 (Q=0.67) is above -> override
+    action, label = _topo_bias(Action.EXPAND, 2, 0, threshold=0.5)
+    assert action == Action.COMPRESS
+    assert label is not None
+
+
+def test_run_trial_records_topo_override_in_trajectory(monkeypatch):
+    """Integration test: a session that drives Q past 0.70 should record
+    a topo_override in the trajectory. The override happens on the LLM's
+    action, but the LLM's text isn't regenerated (the override only
+    changes the engine.update call)."""
+    from gate4_runner import CONDITIONS, run_trial
+    from caducean_kernel import Action
+
+    # Pick caducean arm + a scenario with a high budget
+    cond = next(c for c in CONDITIONS if c["policy"] == "caducean")
+    inv = next(s for s in SCENARIOS if s.name == "long_horizon")
+
+    step_n = [0]
+
+    def fake_step_fn(obs):
+        step_n[0] += 1
+        # Always return EXPAND, never <done/>, to force Q to climb
+        if step_n[0] < 4:
+            return {
+                "text": "<expand>step " + str(step_n[0]) + "</expand>",
+                "x": 1,
+                "y": 0,
+                "is_done": False,
+                "latency_s": 0.0,
+            }
+        return {
+            "text": "<expand>step " + str(step_n[0]) + "</expand>",
+            "x": 1,
+            "y": 0,
+            "is_done": False,
+            "latency_s": 0.0,
+        }
+
+    import gate4_runner as gr
+
+    monkeypatch.setattr(
+        gr, "make_step_fn", lambda task, cfg, use_engine, get_signal: fake_step_fn
+    )
+
+    result = run_trial(cond, inv, seed=0)
+
+    # The trajectory should have at least one topo_override entry.
+    # The bias fires when |Q| > 0.70 and the LLM chose EXPAND. With
+    # x=1,y=0 at step 1, Q=0.5 (no override). x=2,y=0, Q=0.67 (no
+    # override). x=3,y=0, Q=0.75 (OVERRIDE). x=4,y=0 with override
+    # applied: actually the override changes the action to COMPRESS,
+    # but the LLM's per-step delta x=1 is what the obs sees. Wait,
+    # let me re-think the timing.
+    #
+    # The runner does:
+    #   obs["x"] += result["x"]  # cumulative tracking
+    #   obs["y"] += result["y"]
+    #   action = _classify_action(result["x"], result["y"], ...)  # LLM's deltas
+    #   _topo_bias(action, obs["x"], obs["y"])  # uses cumulative (post-this-step)
+    #
+    # So the bias uses the cumulative values AFTER this step's deltas.
+    # Step 1: obs["x"]=1, obs["y"]=0, Q=0.5 (no override)
+    # Step 2: obs["x"]=2, obs["y"]=0, Q=0.67 (no override)
+    # Step 3: obs["x"]=3, obs["y"]=0, Q=0.75 (OVERRIDE: EXPAND->COMPRESS)
+    # Step 4: obs["x"]=3+1=4, obs["y"]=0+1=1, Q=4/6=0.67 (no override)
+    # ... actually wait, the override doesn't change the obs["x"] -- it
+    # only changes the action passed to engine.update. The LLM's
+    # reported x=1, y=0 still increment obs.
+    # Let me re-trace:
+    #   Step 3: obs["x"]=1+1+1=3, obs["y"]=0+0+0=0, Q=0.75
+    #   action = EXPAND
+    #   _topo_bias(EXPAND, 3, 0) = (COMPRESS, "EXPAND->COMPRESS")
+    #   engine.update(COMPRESS) -> state.y += 1
+    # Step 4: obs["x"]=3+1=4, obs["y"]=0+0=0, Q=4/5=0.80 (still high)
+    #   action = EXPAND (from LLM)
+    #   _topo_bias(EXPAND, 4, 0) = (COMPRESS, ...)
+    #   engine.update(COMPRESS) -> state.y += 1
+    # ... continues
+    # The actual obs["y"] doesn't change because the LLM keeps returning
+    # y=0. But the engine state has y reflecting the biased COMPRESSes.
+
+    # Find the first override
+    overrides = [
+        t.get("topo_override") for t in result.trajectory if t.get("topo_override")
+    ]
+    assert len(overrides) >= 1, f"expected at least one override, got {overrides}"
+    assert "EXPAND->COMPRESS" in overrides[0]

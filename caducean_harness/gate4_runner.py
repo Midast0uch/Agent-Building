@@ -388,6 +388,77 @@ def _classify_action(exp_lines: int, com_lines: int, is_done: bool) -> "Action":
     return Action.CONTINUE
 
 
+# ── v3.3: topology-bias ─────────────────────────────────────────────────
+#
+# v3.2 (engine) DETECTS wall-pair failures via ExitReason.TOPO_VIOLATION.
+# v3.3 (runner) PREVENTS them by biasing the action choice away from
+# actions that would drive the system further into an imbalanced state.
+#
+# Q = (x - y) / (x + y + 1). When |Q| > 0.70 the system is approaching
+# a lone-kink state. We use a stricter bias threshold (0.70) than the
+# engine's drift threshold (0.85) so the runner intervenes BEFORE the
+# engine would call TOPO_VIOLATION.
+#
+# Bias rules:
+#   - Q > 0.70 (lone expansion) + LLM chose EXPAND  -> override to COMPRESS
+#   - Q < -0.70 (lone compression) + LLM chose COMPRESS -> override to EXPAND
+#   - Otherwise: LLM's action is kept
+#
+# This is applied to the caducean arm ONLY. The counter arm is the
+# control — it gets no bias so the A/B comparison is fair.
+#
+# The override is "post-action": the LLM has already produced text for
+# this step, but the engine's update reflects the OVERRIDDEN action.
+# The next LLM call sees the biased engine state in its prompt, so the
+# bias propagates forward.
+#
+# Why 0.70 and not 0.85? At 0.85 the engine would already be 1 step
+# from TOPO_VIOLATION (which fires at 2 consecutive). 0.70 gives the
+# LLM a 2-step buffer to self-correct before the engine bails.
+
+_TOPO_BIAS_THRESHOLD = 0.70
+
+
+def _topo_bias(
+    action: "Action",
+    x_cum: float,
+    y_cum: float,
+    threshold: float = _TOPO_BIAS_THRESHOLD,
+) -> tuple["Action", str | None]:
+    """Override the LLM's action if the system is in a lone-kink state.
+
+    Returns (possibly_biased_action, override_label). override_label is
+    None if no override happened, or a short string like "EXPAND->COMPRESS"
+    if the runner overrode the LLM's choice. The runner uses this label
+    to log the override in the trajectory.
+
+    Q is undefined when x=y=0, so we return the action unchanged.
+
+    Parameters
+    ----------
+    action : Action
+        The LLM's classified action for this step.
+    x_cum, y_cum : float
+        Cumulative EXPAND and COMPRESS counts BEFORE this step's
+        contribution is applied. (After obs["x"] += result["x"].)
+    threshold : float
+        |Q| above this triggers the bias. Default 0.70.
+    """
+    from caducean_kernel import Action
+
+    total = x_cum + y_cum
+    if total <= 0:
+        return action, None
+
+    q = (x_cum - y_cum) / (total + 1.0)
+
+    if q > threshold and action == Action.EXPAND:
+        return Action.COMPRESS, f"EXPAND->COMPRESS (Q={q:+.2f} > {threshold})"
+    if q < -threshold and action == Action.COMPRESS:
+        return Action.EXPAND, f"COMPRESS->EXPAND (Q={q:+.2f} < -{threshold})"
+    return action, None
+
+
 def _balance_from_eml(eml: float, baseline: float) -> float:
     """Clamp EML/baseline into the [0.1, 3.0] band the engine expects."""
     return max(0.1, min(3.0, eml / baseline))
@@ -495,10 +566,20 @@ def run_trial(
             obs["phase"] = getattr(signal_holder[0], "phase", obs["phase"])
 
             # 3. Update engine with the classified action (if using engine)
+            topo_override_label: str | None = None
             if engine is not None:
                 action = _classify_action(
                     int(result["x"]), int(result["y"]), result["is_done"]
                 )
+                # v3.3: topology-bias. If the system is in a lone-kink
+                # state (|Q| > 0.70), override the LLM's action to push
+                # back toward balance. Applied to caducean arm ONLY
+                # (counter is the control). See _topo_bias docstring.
+                topo_action, topo_override_label = _topo_bias(
+                    action, obs["x"], obs["y"]
+                )
+                if topo_override_label is not None:
+                    action = topo_action
                 eml = engine.get_eml(session_id)
                 balance = _balance_from_eml(eml, baseline)
                 obs["balance"] = balance
@@ -524,6 +605,9 @@ def run_trial(
                         else None
                     ),
                     "text_excerpt": result["text"][:200],
+                    # v3.3: topology-bias override label, None if no
+                    # override happened this step.
+                    "topo_override": topo_override_label,
                 }
             )
 
