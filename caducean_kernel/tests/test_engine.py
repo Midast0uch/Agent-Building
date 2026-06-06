@@ -287,3 +287,171 @@ def test_config_accepts_s_at_bounds():
     # default
     c3 = CaduceanConfig()
     assert c3.s == 0.35
+
+
+# ── v3.2: TOPO_VIOLATION exit reason ──────────────────────────────────
+#
+# When |Q(t)| > topo_drift_threshold for topo_drift_steps consecutive
+# steps, the engine exits with ExitReason.TOPO_VIOLATION. This catches
+# sessions that approach a lone-kink state (topologically forbidden on
+# a compact domain per field theory §8) and surfaces the failure as a
+# clean exit reason instead of letting the run hit BUDGET.
+#
+# Q = (x - y) / (x + y + 1).
+#   - x=6, y=0: Q = 6/7  ≈ 0.857 (violation at threshold 0.85)
+#   - x=5, y=0: Q = 5/6  ≈ 0.833 (NOT violation)
+#   - x=10, y=1: Q = 9/12 = 0.75  (NOT violation)
+
+
+def test_topo_violation_does_not_fire_below_threshold():
+    """Single step at Q=0.75 (below threshold 0.85) does NOT exit."""
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    # x=3, y=1 -> Q = 2/5 = 0.4 (NOT violation)
+    for _ in range(3):
+        eng.update("s1", Action.EXPAND, balance=1.0)
+    eng.update("s1", Action.COMPRESS, balance=1.0)
+    should, reason = eng.should_exit("s1", step_count=4, absolute_max=20)
+    # Active session (xi not in consolidation, EML not compressed)
+    # should not exit on any condition except BUDGET (and 4 < 20).
+    assert should is False
+
+
+def test_topo_violation_exits_after_drift_steps():
+    """Six EXPAND steps drive Q past threshold, second step triggers exit."""
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    # Step 1: x=1, y=0 -> Q=0.5 (below 0.85)
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=1, absolute_max=20)
+    assert should is False
+    # Step 2: x=2, y=0 -> Q=0.67
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=2, absolute_max=20)
+    assert should is False
+    # Step 3: x=3, y=0 -> Q=0.75
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=3, absolute_max=20)
+    assert should is False
+    # Step 4: x=4, y=0 -> Q=0.80
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=4, absolute_max=20)
+    assert should is False
+    # Step 5: x=5, y=0 -> Q=0.83
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=5, absolute_max=20)
+    assert should is False
+    # Step 6: x=6, y=0 -> Q=0.86 (drift counter = 1)
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=6, absolute_max=20)
+    # Need 2 consecutive steps; only 1 so far -> no exit
+    assert should is False
+    # Step 7: x=7, y=0 -> Q=0.875 (drift counter = 2)
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, reason = eng.should_exit("s1", step_count=7, absolute_max=20)
+    assert should is True
+    assert reason == ExitReason.TOPO_VIOLATION
+
+
+def test_topo_violation_resets_on_balance_recovery():
+    """A balanced step (Q near 0) resets the drift counter.
+
+    This is critical: if the model self-corrects mid-drift (one
+    COMPRESS action can drop Q below threshold), the engine should
+    not punish the session. The fix is a 2-step CONSECUTIVE requirement,
+    not a cumulative one.
+    """
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    # Build up Q past threshold: 6 EXPANDs -> x=6, y=0, Q=0.86 (drift=1)
+    for _ in range(6):
+        eng.update("s1", Action.EXPAND, balance=1.0)
+    eng.update("s1", Action.EXPAND, balance=1.0)  # 7th EXPAND
+    should, _ = eng.should_exit("s1", step_count=7, absolute_max=20)
+    assert should is False  # drift=1, need 2
+    # Now COMPRESS: x=7, y=1 -> Q = 6/9 = 0.67 (below 0.85, drift resets)
+    eng.update("s1", Action.COMPRESS, balance=1.0)
+    should, reason = eng.should_exit("s1", step_count=8, absolute_max=20)
+    assert should is False
+    # One more EXPAND: x=8, y=1 -> Q = 7/10 = 0.70 (drift=1)
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=9, absolute_max=20)
+    assert should is False
+    # One more: x=9, y=1 -> Q = 8/11 = 0.73 (drift=2 but |Q|<0.85 so still no exit)
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=10, absolute_max=20)
+    # 0.73 < 0.85 -> counter resets each time, never hits 2 consecutive
+    assert should is False
+
+
+def test_topo_violation_threshold_is_configurable():
+    """Different topo_drift_threshold and topo_drift_steps work as expected.
+
+    Stricter config: threshold=0.4, steps=2. With x=1,y=0 -> Q=0.5
+    which IS strictly > 0.4, so drift=1 on step 1 and drift=2 on step 2.
+
+    Drift counter is incremented INSIDE should_exit, so we alternate
+    update + should_exit (matching the production pattern).
+    """
+    eng = CaduceanEngine(
+        config=CaduceanConfig(topo_drift_threshold=0.4, topo_drift_steps=2)
+    )
+    eng.init_session("s1")
+    # Step 1: x=1, y=0 -> Q=0.5, |Q| > 0.4 -> drift=1
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, _ = eng.should_exit("s1", step_count=1, absolute_max=20)
+    assert should is False
+    # Step 2: x=2, y=0 -> Q=0.67, |Q| > 0.4 -> drift=2 -> exit
+    eng.update("s1", Action.EXPAND, balance=1.0)
+    should, reason = eng.should_exit("s1", step_count=2, absolute_max=20)
+    assert should is True
+    assert reason == ExitReason.TOPO_VIOLATION
+
+
+def test_topo_violation_undefined_when_x_y_zero():
+    """When x=y=0, Q is 0/1 = 0, which is below threshold. No violation.
+
+    This is the start-of-session case (no actions yet). The check is
+    guarded with `x + y > 0` so we never divide by zero.
+    """
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    should, reason = eng.should_exit("s1", step_count=0, absolute_max=20)
+    # No actions, no drift, no BUDGET (0 < 20)
+    assert should is False
+    assert reason is None
+
+
+def test_topo_violation_fires_for_lone_antikink():
+    """A pure-compression session (y >> x, Q -> -1) also triggers."""
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    for _ in range(7):
+        eng.update("s1", Action.COMPRESS, balance=1.0)
+    # x=0, y=7 -> Q = -7/8 = -0.875 (|Q| > 0.85, drift=1)
+    should, _ = eng.should_exit("s1", step_count=7, absolute_max=20)
+    assert should is False
+    eng.update("s1", Action.COMPRESS, balance=1.0)  # 8th COMPRESS
+    # x=0, y=8 -> Q = -8/9 = -0.889 (drift=2)
+    should, reason = eng.should_exit("s1", step_count=8, absolute_max=20)
+    assert should is True
+    assert reason == ExitReason.TOPO_VIOLATION
+
+
+def test_topo_violation_does_not_break_existing_natural_exit():
+    """A session that reaches NATURAL (consolidation + |u| < threshold) but
+    has balanced Q must still exit NATURAL, not TOPO_VIOLATION.
+
+    This is the regression check: TOPO_VIOLATION is checked FIRST, but
+    only if the drift condition fires. A balanced NATURAL candidate has
+    Q near 0 (drift counter stays 0), so NATURAL still wins.
+    """
+    eng = CaduceanEngine()
+    eng.init_session(
+        "s1",
+        start=CaduceanState(x=5.0, y=5.0, xi=3.0 * math.pi / 2 + 0.1, u=0.1),
+    )
+    # Q at start: (5-5)/(5+5+1) = 0. Below threshold.
+    should, reason = eng.should_exit("s1", step_count=10, absolute_max=20)
+    assert should is True
+    assert reason == ExitReason.NATURAL

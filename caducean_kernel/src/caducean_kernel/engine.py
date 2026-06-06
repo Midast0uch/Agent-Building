@@ -43,6 +43,12 @@ class ExitReason(IntEnum):
     COMPRESSED = 1  # y/x ratio high AND EML low (over-validated, done)
     BUDGET = 2  # safety net reached (the physics should have terminated first)
     ERROR = 3  # unrecoverable failure
+    TOPO_VIOLATION = 4  # |Q(t)| > topo_drift_threshold for topo_drift_steps
+    #   consecutive steps. The session drifted toward a lone-kink state
+    #   (lone expansion or lone compression), which is topologically
+    #   forbidden on a compact domain (field theory §8). v3.2 fix —
+    #   surfaces the failure as a clean exit reason instead of letting
+    #   the run run to BUDGET.
 
 
 class Action(IntEnum):
@@ -139,6 +145,16 @@ class CaduceanConfig:
     compress_ratio_threshold: float = 2.0  # y/x > this = COMPRESSED exit candidate
     natural_min_steps: int = 5  # minimum steps before NATURAL exit is allowed
 
+    # ── Topology-violation thresholds (v3.2) ───────────────────────────
+    topo_drift_threshold: float = 0.85  # |Q| > this counts as one drift step
+    topo_drift_steps: int = 2  # ...for this many consecutive steps -> exit
+    # Q = (x - y) / (x + y + 1). When |Q| > 0.85 the session is approaching
+    # a lone-kink state (lone expansion or lone compression), which is
+    # topologically forbidden on a compact domain per field theory §8.
+    # Default threshold 0.85 means (x-y) is 85% of the way to a fully
+    # unbalanced state. The 2-step requirement gives the model a chance
+    # to correct course before the engine bails.
+
     # ── Duffing restoring force ──────────────────────────────────────
     duffing_gamma: float = 0.10  # strength of F(u) = a*u - b*u^3 restoring term.
     # 0.0 = no restoration (random walk on circle, current default).
@@ -188,6 +204,13 @@ class CaduceanEngine:
         self.config = config or CaduceanConfig()
         # session_id -> state
         self._states: dict[str, CaduceanState] = {}
+        # v3.2: per-session consecutive topology-drift counter. Increments
+        # each step where |Q| > topo_drift_threshold, resets to 0 when
+        # |Q| drops back. The engine exits TOPO_VIOLATION when the counter
+        # reaches topo_drift_steps. This is the wall-pair-stability check:
+        # a session that consistently approaches a lone-kink state cannot
+        # close its wall-pair, which is topologically forbidden.
+        self._topo_drift: dict[str, int] = {}
 
     # ── session lifecycle ─────────────────────────────────────────────
 
@@ -358,11 +381,31 @@ class CaduceanEngine:
         """Endogenous + safety exit conditions.
 
         Returns (should_exit, reason). reason is None if should_exit is False.
+
+        Order of checks (most specific / structural first):
+          1. TOPO_VIOLATION  - |Q| > threshold for N consecutive steps
+                               (lone-kink, topologically forbidden)
+          2. NATURAL         - consolidation phase complete
+          3. COMPRESSED      - y/x high AND EML low (over-validated)
+          4. BUDGET          - safety net
         """
         state = self._states[session_id]
         eml = self.get_eml(session_id)
 
-        # NATURAL: consolidation phase complete
+        # 1. TOPO_VIOLATION (v3.2): |Q(t)| > threshold for N consecutive
+        #    steps. Updates the per-session drift counter; resets to 0
+        #    when Q drops back below threshold. Q is undefined when both
+        #    x and y are 0, so we guard with `x + y > 0`.
+        if state.x + state.y > 0:
+            q = (state.x - state.y) / (state.x + state.y + 1.0)
+            if abs(q) > self.config.topo_drift_threshold:
+                self._topo_drift[session_id] = self._topo_drift.get(session_id, 0) + 1
+            else:
+                self._topo_drift[session_id] = 0
+            if self._topo_drift[session_id] >= self.config.topo_drift_steps:
+                return True, ExitReason.TOPO_VIOLATION
+
+        # 2. NATURAL: consolidation phase complete
         if (
             state.xi >= 3.0 * math.pi / 2.0
             and abs(state.u) < self.config.neutral_threshold
@@ -370,7 +413,7 @@ class CaduceanEngine:
         ):
             return True, ExitReason.NATURAL
 
-        # COMPRESSED: y/x high AND EML low
+        # 3. COMPRESSED: y/x high AND EML low
         if (
             state.x > 0
             and state.y / state.x > self.config.compress_ratio_threshold
@@ -378,7 +421,7 @@ class CaduceanEngine:
         ):
             return True, ExitReason.COMPRESSED
 
-        # BUDGET: safety net
+        # 4. BUDGET: safety net
         if step_count >= absolute_max:
             return True, ExitReason.BUDGET
 
