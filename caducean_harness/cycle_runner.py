@@ -370,15 +370,20 @@ def main(argv: list[str] | None = None) -> int:
 
     # Clear output for a fresh cycle (we archive v1 separately).
     # In resume mode (--skip-existing) we preserve both the JSONL and the log
-    # so the resumed cycle appends to the existing data.
+    # so the resumed cycle appends to the existing data. We open in APPEND
+    # mode ("a") rather than write mode ("w") so we don't truncate the
+    # existing data.
     if not args.skip_existing:
         args.out.unlink(missing_ok=True)
         args.log.unlink(missing_ok=True)
+        open_mode = "w"
+    else:
+        open_mode = "a"
 
     overall_t0 = time.time()
     with (
-        args.log.open("w", encoding="utf-8") as log_f,
-        args.out.open("w", encoding="utf-8") as f_out,
+        args.log.open(open_mode, encoding="utf-8") as log_f,
+        args.out.open(open_mode, encoding="utf-8") as f_out,
     ):
         log_f.write(f"# Cycle v3 log. {len(queue)} trials, {len(batches)} batches.\n")
         log_f.write(f"# conditions: {[c['id'] for c in conds]}\n")
