@@ -244,8 +244,28 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--cooldown-s", type=float, default=30.0, help="Sleep between batches."
     )
-    p.add_argument("--condition", default=None, help="Limit to one condition id.")
-    p.add_argument("--scenario", default=None, help="Limit to one scenario name.")
+    p.add_argument(
+        "--condition",
+        default=None,
+        help="Limit to ONE condition id. Use --conditions for multiple.",
+    )
+    p.add_argument(
+        "--conditions",
+        nargs="+",
+        default=None,
+        help="Limit to one or more condition ids (space-separated).",
+    )
+    p.add_argument(
+        "--scenario",
+        default=None,
+        help="Limit to ONE scenario name. Use --scenarios for multiple.",
+    )
+    p.add_argument(
+        "--scenarios",
+        nargs="+",
+        default=None,
+        help="Limit to one or more scenario names (space-separated).",
+    )
     p.add_argument("--out", type=Path, default=RESULTS_PATH, help="Output JSONL path.")
     p.add_argument("--log", type=Path, default=LOG_PATH, help="Live log path.")
     p.add_argument(
@@ -262,19 +282,37 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = p.parse_args(argv)
 
-    # Filter conditions / scenarios
+    # Filter conditions / scenarios. --condition/--scenario accept
+    # ONE id/name; --conditions/--scenarios accept one or more
+    # (space-separated). The single-value forms are kept for
+    # backward compatibility with the v3.0 launchers.
     conds = CONDITIONS
     if args.condition:
         conds = [c for c in CONDITIONS if c["id"] == args.condition]
         if not conds:
             print(f"Unknown condition: {args.condition}")
             return 2
+    elif args.conditions:
+        conds = [c for c in CONDITIONS if c["id"] in args.conditions]
+        missing = set(args.conditions) - {c["id"] for c in conds}
+        if missing:
+            print(f"Unknown conditions: {sorted(missing)}")
+            return 2
+        print(f"Filtered to {len(conds)} conditions: {[c['id'] for c in conds]}")
+
     scens = SCENARIOS
     if args.scenario:
         scens = [s for s in SCENARIOS if s.name == args.scenario]
         if not scens:
             print(f"Unknown scenario: {args.scenario}")
             return 2
+    elif args.scenarios:
+        scens = [s for s in SCENARIOS if s.name in args.scenarios]
+        missing = set(args.scenarios) - {s.name for s in scens}
+        if missing:
+            print(f"Unknown scenarios: {sorted(missing)}")
+            return 2
+        print(f"Filtered to {len(scens)} scenarios: {[s.name for s in scens]}")
 
     cond_lookup = {c["id"]: c for c in conds}
     scen_lookup = {s.name: s for s in scens}
