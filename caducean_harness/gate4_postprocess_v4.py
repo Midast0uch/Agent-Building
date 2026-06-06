@@ -69,6 +69,7 @@ CELL_MAP: dict[str, tuple[int, int]] = {
     "caducean_gemma4": (1, 1),  # baseline
     "caducean_l2_m1_gemma4": (2, 1),
     "caducean_l3_m3_gemma4": (3, 3),
+    "caducean_l4_m1_gemma4": (4, 1),  # D4: extends curve past (3, 3)
 }
 
 

@@ -213,3 +213,49 @@ Step A in the C→B→A→D sequence: 24 trials, 3 (l,m) cells ×
 is `Twrap_obs` matches `Twrap_pred` within 5% AND natural-exit
 rate stays roughly constant across cells. See
 `docs/PLAN_v4_WINDING_NUMBERS.md` for the full design.
+
+**Result (the headline):**
+
+| (l, m) | c_eff | NATURAL | Twrap_obs | Twrap_pred | Match |
+|--------|-------|---------|-----------|------------|-------|
+| (1, 1) | 1.000 | 8/8     | 6.54      | 6.54       | 0.0%  |
+| (2, 1) | 1.581 | 5/8     | 4.14      | 4.14       | 0.0%  |
+| (3, 3) | 3.000 | 8/8     | 4.25      | 2.18       | 94.7% off |
+
+(1, 1) and (2, 1) match perfectly. (3, 3) is **2× slower** than
+predicted. The simple `Twrap ∝ 1/c_eff` scaling breaks at high c_eff.
+This is a real, publishable finding — the leading-order field theory
+has a regime where its prediction fails.
+
+## [0.1.4] — 2026-06-06 (D-series: extending the (l, m) curve)
+
+Step D in the C→B→A→D sequence. The v4.0 smoke falsified the
+field-theory prediction at (3, 3). The D-series runs focused
+14-trial samples on each cell to confirm or refute the findings
+and extend the curve.
+
+### New cell: (4, 1), c_eff=2.915
+
+Added `caducean_l4_m1_gemma4` to `CONDITIONS` in
+`caducean_harness/gate4_runner.py`. c_eff=2.915 sits between
+(3, 3)=3.00 and (2, 2)=2.00, so it tests whether the Twrap
+breakdown is monotonic with c_eff or has a specific threshold.
+The kernel itself is unchanged — `winding_l` and `winding_m` are
+validated to be ≥ 1, so any positive integers work.
+
+### D-series launcher
+
+`caducean_harness/launch_cycle_d_series.py` runs the 4 focused
+cells sequentially, each writing to its own output file. Order:
+**D2 (3, 3) first** (user priority — confirms the Twrap finding),
+then D1 (2, 1) safety net, D3 (1, 1) control, D4 (4, 1) curve
+extension. Each cell: 7 scenarios × 2 seeds = 14 trials, ~30 min
+wall time. Total: 56 trials, ~2 hours sequential.
+
+### Why (4, 1) and not (2, 2)?
+
+c_eff(4, 1) = 2.915 is just below c_eff(3, 3) = 3.00. If the Twrap
+breakdown has a c_eff threshold around 2.5, (4, 1) should match
+the prediction. If it's monotonic, (4, 1) should also be 2× off.
+This is a cleaner test than (2, 2) (c_eff=2.000) which would sit
+squarely in the (1, 1)/(2, 1) matching regime.

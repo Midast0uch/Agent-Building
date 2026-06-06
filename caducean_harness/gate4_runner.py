@@ -183,6 +183,27 @@ CONDITIONS: list[dict[str, Any]] = [
         ),
     },
     # ------------------------------------------------------------------------
+    # D-series focused runs (2026-06-06): additional (l, m) cells added to
+    # extend the c_eff scaling curve beyond the v4.0 smoke's 3 cells.
+    # c_eff = sqrt(l^2 + m^2) / sqrt(2):
+    #   (4, 1) -> 2.915  (between (3,3)=3.00 and (2,2)=2.00)
+    #              tests whether the Twrap breakdown is monotonic with c_eff
+    #              or has a specific threshold.
+    # caducean-only — counter is the v3 A/B control.
+    # ------------------------------------------------------------------------
+    {
+        "id": "caducean_l4_m1_gemma4",
+        "policy": "caducean",
+        "winding_l": 4,
+        "winding_m": 1,
+        "cfg": LLMConfig(
+            backend="chutes",
+            model="google/gemma-4-31B-turbo-TEE",
+            api_key_env="CHUTES_API_KEY_2",
+            max_tokens=400,
+        ),
+    },
+    # ------------------------------------------------------------------------
     # v2 conditions (MiniMaxAI/MiniMax-M2.5-TEE) are NOT in v3 CONDITIONS.
     # v2 was a 60-trial run with the m25 arm contaminated by 24/30 CRASHes
     # before the patches landed. The v2 results are preserved in

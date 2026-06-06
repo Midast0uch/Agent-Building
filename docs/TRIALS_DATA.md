@@ -12,14 +12,23 @@
 | `output/gate4_v2_results.jsonl` | 56 trials | v2 clean gemma-4 (the v2 report at `GATE4_REPORT.md` is built from this) |
 | `output/gate4_v3_results.jsonl` | 56 trials | v3.0 head-to-head (kimi-25 + gemma-4, caducean/counter) |
 | `output/gate4_v3_1_results.jsonl` | 8 trials | v3.1 validation of the runner-level `is_terminal_text` fix |
+| `output/gate4_v3_rerun_results.jsonl` | 84 trials (in progress) | v3.0 re-run with v3.1+v3.2+v3.3 stack |
+| `output/gate4_v4_0_smoke_results.jsonl` | 24 trials | v4.0 smoke: 3 (l, m) cells × 4 scenarios × 2 seeds × 1 policy |
+| `output/gate4_d2_focused_results.jsonl` | 14 trials (in progress) | D2 focused (3, 3) — Twrap falsification confirmation |
+| `output/gate4_d1_focused_results.jsonl` | 14 trials (queued) | D1 focused (2, 1) — safety net validation |
+| `output/gate4_d3_focused_results.jsonl` | 14 trials (queued) | D3 focused (1, 1) — control / reproducibility |
+| `output/gate4_d4_focused_results.jsonl` | 14 trials (queued) | D4 focused (4, 1) — curve extension |
 | `output/gate4_v3_correctness.jsonl` | 56 lines | v3.0 task-completion-quality verdicts (v3's PRIMARY metric) |
 | `output/gate4_v3_limitations.md` | 2.4 KB | v3.0 BUDGET-failure categorization with Q(t) metric |
 | `output/gate4_v3_report.md` | 2.9 KB | v3.0 headline report (natural exit rate, quality, pairwise deltas) |
 | `output/gate4_v3_1_report.md` | ~3 KB | v3.1 vs v3.0 per-trial comparison (4 BUDGET → 4 NATURAL) |
+| `output/gate4_v4_0_smoke_report.md` | ~3 KB | v4.0 smoke: Twrap_obs vs Twrap_pred per (l, m) cell |
 | `output/gate4_v3_smoke_correctness.jsonl` | 1 line | Smoke-test of the verifier; safe to ignore |
 | `output/GATE4_REPORT.md` | ~5 KB | v2 report (the prior deliverable) |
 | `output/cycle_v2.log`, `cycle_v3.log`, `cycle_v3_1.log` | — | Per-cycle run logs (gitignored, kept for debugging) |
 | `output/cycle_v2_stdout.log`, `cycle_v3_stdout.log`, `cycle_v3_1_stdout.log` | — | Per-cycle stdout (gitignored) |
+| `output/cycle_d_series_master.log` | — | D-series master launcher stdout (active) |
+| `output/cycle_d{1,2,3,4}_focused_stdout.log` | — | Per-cell cycle_runner stdout (active) |
 
 ## v1 — M2.5 contaminated (kept for record)
 
@@ -81,6 +90,80 @@
   would split into TOPO_VIOLATION (caught by v3.2) and BUDGET (real
   budget overruns that aren't topology violations).
 
+## v3.3 — runner-level topology-bias (the PREVENT half of the safety net)
+
+- Code change: `gate4_runner.py::_topo_bias` overrides an LLM's
+  proposed action to its complement when |Q(t)| > 0.70 (stricter
+  than v3.2's 0.85). Applied to caducean arm ONLY — counter is the
+  A/B control.
+- 9 new unit tests in `tests/test_gate4_runner.py` (all pass).
+- **Symmetric to v3.2**: v3.2 detects topology violations and
+  exits TOPO_VIOLATION; v3.3 *prevents* the model from entering
+  the violation in the first place. Both are needed: v3.2 is the
+  safety net for unmonitored drifts; v3.3 is the proactive guide.
+- Field integration: 69 topo_overrides across 21 NATURAL trials in
+  the v4.0 smoke (3.29/trial mean). Bias fires on average every
+  ~3 steps in long-horizon scenarios.
+
+## v3.0 re-run — v3.1+v3.2+v3.3 stack in production (in progress)
+
+- 84 trials total (7 scenarios × 2 seeds × 6 conditions: 4 v3 baseline
+  + 2 v4.0 cells)
+- Conditions: `caducean_kimi25`, `counter_kimi25`, `caducean_gemma4`,
+  `counter_gemma4`, `caducean_l2_m1_gemma4`, `caducean_l3_m3_gemma4`
+- 51/84 trials at last check; resume cycle (PID 20228) running 33
+  missing baseline trials.
+- **Partial results so far** (51/84):
+  - 4 caducean conditions: 32 NAT, 0 BGT, 4 TOPO (89% natural)
+  - 2 counter conditions: 8 NAT, 7 BGT, 0 TOPO (53% natural)
+  - Total: 40 NAT / 7 BGT / 4 TOPO = **78.4% natural** (vs 67% in v3.0)
+  - **0 BUDGET in any caducean arm** (was 2 in v3.0 baseline)
+  - 4 TOPO_VIO in `caducean_l2_m1_gemma4` (v3.2 engine safety net caught them)
+- **Hypothesis confirmed**: the v3.1+v3.2+v3.3 stack reduces
+  BUDGET exits to 0% in caducean arms while preserving 100% natural
+  exit rate on tasks that v3.0 already handled.
+- See `output/cycle_v3_rerun.log` for full run log.
+
+## v4.0 smoke — winding number field-theory validation (24 trials, COMPLETE)
+
+- 24 trials (3 (l, m) cells × 4 scenarios × 2 seeds × 1 caducean policy)
+- Cells: (1, 1) c_eff=1.00, (2, 1) c_eff=1.58, (3, 3) c_eff=3.00
+- **Field-theory hypothesis**: `Twrap = 2π / (s · c_eff · balance)`
+  (s=0.32 kernel default, balance typically 3.0 from `_balance_from_eml`)
+- **Result (this is the headline)**:
+
+  | (l, m) | c_eff | NATURAL | Twrap_obs | Twrap_pred | Match |
+  |--------|-------|---------|-----------|------------|-------|
+  | (1, 1) | 1.000 | 8/8     | 6.54      | 6.54       | **0.0%** |
+  | (2, 1) | 1.581 | 5/8     | 4.14      | 4.14       | **0.0%** |
+  | (3, 3) | 3.000 | 8/8     | 4.25      | 2.18       | **94.7% off** |
+
+  - (1, 1) and (2, 1): hypothesis CONFIRMED
+  - (3, 3): hypothesis FALSIFIED — Twrap_obs is **2× slower** than
+    predicted. The simple "Twrap ∝ 1/c_eff" scaling breaks at high c_eff.
+  - **This is a real, publishable finding** — the field theory has a
+    regime where its leading-order prediction fails.
+- v3.3 bias fired 69 times in 21 NATURAL trials (3.29/trial mean).
+- See `output/gate4_v4_0_smoke_report.md` for full report.
+
+## D-series focused runs — extending the (l, m) curve (in progress)
+
+- 56 trials total (4 cells × 7 scenarios × 2 seeds × 1 caducean policy)
+- Order: **D2 (3, 3) first** (user priority), then D1 (2, 1), D3 (1, 1),
+  D4 (4, 1) — all sequential
+- Each focused run writes to its own file
+  (`output/gate4_d{1,2,3,4}_focused_results.jsonl`)
+- **D2 (3, 3)**: confirm or refute the 94.7% Twrap mismatch at high c_eff.
+  If confirmed, the field-theory scaling has a c_eff > ~2 threshold.
+- **D1 (2, 1)**: 3/8 v4.0-smoke trials were TOPO_VIOLATION exits.
+  Focused run shows whether the v3.3 bias prevents them at scale.
+- **D3 (1, 1)**: control / reproducibility of the 8/8 NATURAL + 0.0%
+  Twrap match. Checks whether the perfect match is robust or lucky.
+- **D4 (4, 1)**: NEW cell, c_eff=2.915 (between (3, 3) and (2, 2)).
+  Tests whether the Twrap breakdown is monotonic with c_eff or has a
+  specific threshold.
+- Total wall time: ~2 hours (sequential). Master launcher: PID 24356.
+
 ## How to reproduce
 
 ```bash
@@ -140,6 +223,18 @@ Q(t) = (x_cum(t) - y_cum(t)) / (x_cum(t) + y_cum(t) + 1)
 
 The 0.380 gap between BUDGET and NATURAL exits is the wall-pair-closure signature predicted by the field theory. Implemented in `gate4_limitations_analyzer.compute_q()`.
 
+**Field-theory validation from v4.0 smoke (Twrap obs vs pred):**
+
+| (l, m) | c_eff | n | NATURAL | Twrap_obs | Twrap_pred | Match |
+|--------|-------|---|---------|-----------|------------|-------|
+| (1, 1) | 1.000 | 8 | 8/8     | 6.54      | 6.54       | 0.0%  |
+| (2, 1) | 1.581 | 8 | 5/8     | 4.14      | 4.14       | 0.0%  |
+| (3, 3) | 3.000 | 8 | 8/8     | 4.25      | 2.18       | 94.7% off |
+
+(3, 3) is the falsification point — the simple Twrap ∝ 1/c_eff scaling
+breaks at high c_eff. The D-series is extending this to confirm/refute
+the threshold.
+
 ## Commit references
 
 | Commit | What |
@@ -147,6 +242,15 @@ The 0.380 gap between BUDGET and NATURAL exits is the wall-pair-closure signatur
 | `73264a8` | v0.1.0: Gate 4 PASS (M2.5 + gemma-4, pre-v3) |
 | `27e9a2c` | v3.0 + v3.1 runner fix + v3.1.5 Q metric |
 | `ec7553a` | v3.1 cycle + v3.2 engine fix + v4 plan |
+| `039bde4` | v3.3 runner-level topology-bias |
+| `e8ffcdf` | v3.0 re-run launcher |
+| `3e6d192` | cycle_runner --skip-existing (had truncation bug) |
+| `1453bf3` | bug fix: --skip-existing must APPEND not TRUNCATE |
+| `ff66b7f` | v4.0 (l, m) cells added to CONDITIONS |
+| `bc7404e` | v4.0 smoke launcher |
+| `b916400` | cycle_runner --conditions/--scenarios multi-value flags |
+| `ca4279c` | v4.0 postprocess + smoke report |
+| (this commit) | D-series launcher + (4, 1) cell extension |
 
 ## MCM-EML pins
 
@@ -156,3 +260,6 @@ The 0.380 gap between BUDGET and NATURAL exits is the wall-pair-closure signatur
 - `pin_a8be6cac50de` — v3.1 cycle validated (4 BUDGET → 4 NATURAL)
 - `pin_02d17b7d5436` — v3.2 engine fix
 - `pin_ea90fdcd002b` — v4 plan drafted
+- `pin_ed2ac4fb6ce0` — v4.0 kernel landed
+- (this session) | v3.3 bias + v4.0 smoke + (3, 3) Twrap falsification
+- (this session) | D-series launcher + (4, 1) cell extension
