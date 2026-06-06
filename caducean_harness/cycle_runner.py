@@ -1,29 +1,35 @@
 """cycle_runner.py
 =================
 
-Batched cycle runner for Gate 4. Designed for the v2 clean cycle:
+Batched cycle runner for Gate 4. Designed for the v3 clean cycle:
   - 7 scenarios (5 original + 2 harder: ambiguous_spec, api_refactor_constrained)
-  - 4 conditions (caducean_m25, counter_m25, caducean_gemma4, counter_gemma4)
+  - 4 conditions for v3 (caducean/counter x kimi25/gemma4)
   - 2 seeds (configurable)
-  - Output goes to output/gate4_v2_results.jsonl (NEVER overwrites v1)
+  - Output goes to output/gate4_v3_results.jsonl (NEVER overwrites v2)
 
 Why batched?
   v1 launched all 60 trials in a single Python process. Chutes per-key rate
   limits throttled us on M2.5 (24/30 CRASH at step 1). v2 batches trials into
   small groups with cool-downs between batches, AND interleaves M2.5 and
   Gemma-4 trials within each batch so neither Chutes key gets sustained
-  pressure.
+  pressure. v3 uses the same interleave pattern for kimi vs gemma-4.
 
 Why interleave models?
   Chutes throttles per-API-key. Each Chutes key is mapped to one model in our
-  condition matrix. If we ran 5 m25 trials back-to-back, key 1 hits a
+  condition matrix. If we ran 5 kimi25 trials back-to-back, key 1 hits a
   sustained-pressure throttle. Interleaving gemma-4 (key 2) trials between
-  m25 (key 1) trials gives key 1 idle time during gemma-4's network round-trip
-  and prevents 429 storms.
+  kimi25 (key 1) trials gives key 1 idle time during gemma-4's network
+  round-trip and prevents 429 storms.
+
+v3 generalization (2026-06-06)
+  The interleave is now model-agnostic: we group trials by their model
+  suffix (extracted from the condition id, e.g. 'caducean_kimi25' -> 'kimi25')
+  and round-robin between groups. Single-model cycles (e.g. --condition
+  caducean_kimi25) skip the interleave and just chunk into batches.
 
 Usage
 -----
-    # Full clean v2 cycle (default: 56 trials, batch 6, cool 30s)
+    # Full clean v3 cycle (default: 56 trials, batch 4, cool 30s)
     python "C:/Users/midas/AGENT/caducean_harness/cycle_runner.py"
 
     # Smoke (1 trial only, fast)
@@ -33,20 +39,21 @@ Usage
     python "C:/Users/midas/AGENT/caducean_harness/cycle_runner.py" --batch-size 4 --cooldown-s 60 --seeds 2
 
     # Limit to one condition (debug)
-    python "C:/Users/midas/AGENT/caducean_harness/cycle_runner.py" --condition caducean_m25
+    python "C:/Users/midas/AGENT/caducean_harness/cycle_runner.py" --condition caducean_kimi25
 
 Output
 ------
-  Per-cycle file:  C:/Users/midas/AGENT/output/gate4_v2_results.jsonl
-  Live log:         C:/Users/midas/AGENT/output/cycle_v2.log
+  Per-cycle file:  C:/Users/midas/AGENT/output/gate4_v3_results.jsonl
+  Live log:         C:/Users/midas/AGENT/output/cycle_v3.log
   Final pin:       pin_add() at the end with summary stats
 
-Reading the v1 vs v2 data
--------------------------
+Reading the v1/v2 vs v3 data
+----------------------------
   v1 = output/gate4_v1_results.jsonl (M2.5 broken, gemma-4 clean)
-  v2 = output/gate4_v2_results.jsonl (M2.5 fixed, gemma-4 re-run, 2 new scenarios)
-  Both are kept. The aggregator reads v2 by default; pass --input v1 to
-  compare side-by-side.
+  v2 = output/gate4_v2_results.jsonl (M2.5 fixed, 2 new scenarios, no full_output)
+  v3 = output/gate4_v3_results.jsonl (kimi + gemma-4, with full_output+trajectory)
+  All three are kept. The aggregator reads v3 by default; pass --input v2 or
+  --input v1 to compare side-by-side.
 """
 
 from __future__ import annotations
@@ -81,8 +88,8 @@ load_env()
 
 MATRIX_DIR = Path("C:/Users/midas/AGENT/caducean_harness")
 OUTPUT_DIR = MATRIX_DIR.parent / "output"
-RESULTS_PATH = OUTPUT_DIR / "gate4_v2_results.jsonl"
-LOG_PATH = OUTPUT_DIR / "cycle_v2.log"
+RESULTS_PATH = OUTPUT_DIR / "gate4_v3_results.jsonl"
+LOG_PATH = OUTPUT_DIR / "cycle_v3.log"
 
 
 # --- Trial queue construction ----------------------------------------------
@@ -106,53 +113,66 @@ def build_trial_queue(
     return queue
 
 
+def _model_group(cond_id: str) -> str:
+    """Extract the model group from a condition id.
+
+    'caducean_m25'      -> 'm25'
+    'counter_m25'       -> 'm25'
+    'caducean_kimi25'   -> 'kimi25'
+    'counter_gemma4'    -> 'gemma4'
+
+    The policy prefix (caducean/counter) is stripped; caducean and counter
+    trials for the same model end up in the same group.
+    """
+    return cond_id.split("_", 1)[1] if "_" in cond_id else cond_id
+
+
 def interleave_batches(
     queue: list[tuple[str, str, int]],
     batch_size: int,
     seed: int = 0,
 ) -> list[list[tuple[str, str, int]]]:
-    """Split the queue into batches, interleaving m25 and gemma4 within each.
+    """Split the queue into batches, interleaving model groups within each.
 
     Algorithm:
-      1. Group trials by model suffix (m25 / gemma4).
-      2. Alternate which suffix starts each batch (deterministic per seed).
-      3. Fill each batch up to batch_size, taking one trial at a time from
-         the alternating suffix pools.
-      4. Any remainder goes into a final batch (may be all one model).
+      1. Group trials by model suffix (extracted from condition id).
+      2. Shuffle each group deterministically with `random.Random(seed)`.
+      3. If only one model group, just chunk into batches of `batch_size`
+         (no interleave needed).
+      4. Otherwise, round-robin between groups, filling each batch up to
+         `batch_size` trials.
+      5. Any remainder goes into a final batch.
 
-    Result: each batch has a roughly even mix of m25 and gemma4 trials,
-    preventing either Chutes key from sustained pressure.
+    Result: each batch has a roughly even mix of model groups, preventing
+    any single Chutes key from sustained pressure. Single-model cycles
+    (e.g. --condition caducean_kimi25) skip the interleave.
     """
-    m25 = [t for t in queue if t[0].endswith("_m25")]
-    g4 = [t for t in queue if t[0].endswith("_gemma4")]
-    assert len(m25) + len(g4) == len(queue), "every trial must be m25 or gemma4"
-
     # Deterministic shuffle so the same seed reproduces the same cycle.
     rng = random.Random(seed)
-    rng.shuffle(m25)
-    rng.shuffle(g4)
+    rng.shuffle(queue)
 
+    # Group by model suffix
+    groups: dict[str, list[tuple[str, str, int]]] = defaultdict(list)
+    for t in queue:
+        groups[_model_group(t[0])].append(t)
+    for g in groups.values():
+        rng.shuffle(g)
+
+    if len(groups) == 1:
+        # Single model: just chunk
+        only = next(iter(groups.values()))
+        return [only[i : i + batch_size] for i in range(0, len(only), batch_size)]
+
+    # Multiple models: round-robin between groups
+    group_pools = [groups[g] for g in sorted(groups.keys())]
     batches: list[list[tuple[str, str, int]]] = []
-    # Alternate which pool feeds first in each batch (g4 first this cycle).
-    flip = True
-    while m25 or g4:
+    while any(group_pools):
         batch: list[tuple[str, str, int]] = []
-        for _ in range(batch_size):
-            if not m25 and not g4:
+        for pool in group_pools:
+            if pool:
+                batch.append(pool.pop())
+            if len(batch) >= batch_size:
                 break
-            # Pick from alternating pools. g4 first in batch 0, m25 first
-            # in batch 1, etc.
-            if (flip and g4) or (not flip and not m25):
-                if g4:
-                    batch.append(g4.pop())
-                elif m25:
-                    batch.append(m25.pop())
-            else:
-                if m25:
-                    batch.append(m25.pop())
-                elif g4:
-                    batch.append(g4.pop())
-            flip = not flip
         batches.append(batch)
     return batches
 
@@ -261,9 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Batches: {len(batches)}")
     # Print per-batch model mix preview
     for i, b in enumerate(batches):
-        n_m25 = sum(1 for t in b if t[0].endswith("_m25"))
-        n_g4 = sum(1 for t in b if t[0].endswith("_gemma4"))
-        print(f"  batch {i + 1}: {n_m25} m25 + {n_g4} gemma4 = {len(b)} trials")
+        mix: dict[str, int] = defaultdict(int)
+        for t in b:
+            mix[_model_group(t[0])] += 1
+        parts = " + ".join(f"{n} {g}" for g, n in sorted(mix.items()))
+        print(f"  batch {i + 1}: {parts} = {len(b)} trials")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.log.parent.mkdir(parents=True, exist_ok=True)
@@ -277,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         args.log.open("w", encoding="utf-8") as log_f,
         args.out.open("w", encoding="utf-8") as f_out,
     ):
-        log_f.write(f"# Cycle v2 log. {len(queue)} trials, {len(batches)} batches.\n")
+        log_f.write(f"# Cycle v3 log. {len(queue)} trials, {len(batches)} batches.\n")
         log_f.write(f"# conditions: {[c['id'] for c in conds]}\n")
         log_f.write(f"# scenarios: {[s.name for s in scens]}\n")
         log_f.write(f"# seeds per cell: {args.seeds}\n\n")
