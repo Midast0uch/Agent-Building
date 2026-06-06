@@ -104,6 +104,8 @@ CONDITIONS: list[dict[str, Any]] = [
         # Shares CHUTES_API_KEY with the M2.5 family (same model-size class).
         "id": "caducean_kimi25",
         "policy": "caducean",
+        "winding_l": 1,  # v4.0: (l, m) winding numbers for c_eff scaling
+        "winding_m": 1,
         "cfg": LLMConfig(
             backend="chutes",
             model="moonshotai/Kimi-K2.5-TEE",
@@ -114,6 +116,8 @@ CONDITIONS: list[dict[str, Any]] = [
     {
         "id": "counter_kimi25",
         "policy": "counter",
+        "winding_l": 1,
+        "winding_m": 1,
         "cfg": LLMConfig(
             backend="chutes",
             model="moonshotai/Kimi-K2.5-TEE",
@@ -124,6 +128,8 @@ CONDITIONS: list[dict[str, Any]] = [
     {
         "id": "caducean_gemma4",
         "policy": "caducean",
+        "winding_l": 1,
+        "winding_m": 1,
         "cfg": LLMConfig(
             backend="chutes",
             model="google/gemma-4-31B-turbo-TEE",  # 31B, $0.13/M in, $0.38/M out
@@ -134,6 +140,41 @@ CONDITIONS: list[dict[str, Any]] = [
     {
         "id": "counter_gemma4",
         "policy": "counter",
+        "winding_l": 1,
+        "winding_m": 1,
+        "cfg": LLMConfig(
+            backend="chutes",
+            model="google/gemma-4-31B-turbo-TEE",
+            api_key_env="CHUTES_API_KEY_2",
+            max_tokens=400,
+        ),
+    },
+    # ------------------------------------------------------------------------
+    # v4.0: additional (l, m) cells for the c_eff scaling smoke cycle.
+    # See docs/PLAN_v4_WINDING_NUMBERS.md for the field-theory motivation.
+    # c_eff = sqrt(l^2 + m^2) / sqrt(2):
+    #   (1, 1) -> 1.00  (baseline, already in v3.0 data)
+    #   (2, 1) -> 1.58  (next non-trivial cell)
+    #   (3, 3) -> 3.00  (highest in the smoke)
+    # These are caducean-only — counter is the v3 A/B control.
+    # ------------------------------------------------------------------------
+    {
+        "id": "caducean_l2_m1_gemma4",
+        "policy": "caducean",
+        "winding_l": 2,
+        "winding_m": 1,
+        "cfg": LLMConfig(
+            backend="chutes",
+            model="google/gemma-4-31B-turbo-TEE",
+            api_key_env="CHUTES_API_KEY_2",
+            max_tokens=400,
+        ),
+    },
+    {
+        "id": "caducean_l3_m3_gemma4",
+        "policy": "caducean",
+        "winding_l": 3,
+        "winding_m": 3,
         "cfg": LLMConfig(
             backend="chutes",
             model="google/gemma-4-31B-turbo-TEE",
@@ -488,11 +529,19 @@ def run_trial(
     use_engine = condition["policy"] == "caducean"
     session_id = f"gate4-{condition['id']}-{scenario.name}-s{seed}"
 
+    # v4.0: thread the (l, m) winding numbers into the kernel config.
+    # Default (1, 1) preserves v3 behavior; v4.0 smoke cycle sets
+    # (2, 1) and (3, 3) to test c_eff scaling.
+    winding_l = condition.get("winding_l", 1)
+    winding_m = condition.get("winding_m", 1)
+
     # Engine setup (caducean only)
     engine: CaduceanEngine | None = None
     baseline = 1.0
     if use_engine:
-        engine = CaduceanEngine(CaduceanConfig())
+        engine = CaduceanEngine(
+            CaduceanConfig(winding_l=winding_l, winding_m=winding_m)
+        )
         baseline = engine.config.eml_baseline
         start = CaduceanState(
             x=0.0,
