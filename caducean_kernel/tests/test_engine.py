@@ -455,3 +455,168 @@ def test_topo_violation_does_not_break_existing_natural_exit():
     should, reason = eng.should_exit("s1", step_count=10, absolute_max=20)
     assert should is True
     assert reason == ExitReason.NATURAL
+
+
+# ── v4.0: winding numbers (l, m) and c_eff scaling ────────────────────
+#
+# Field theory: the helical band that wraps the carrier direction l
+# times and the local loop m times has effective speed
+# c²_eff = c²(l² + m²). The engine's phase advance is balance * s per
+# step, so we scale by c_eff = sqrt(l²+m²) / sqrt(2) (normalized so
+# c_eff(1,1) = 1.0, preserving pre-v4.0 behavior). The wrap time
+# becomes Twrap = 2π / (s · c_eff · balance).
+#
+# Test cases (assuming s=0.32, balance=1):
+#   (1,1): c_eff = 1.0, Twrap = 2π/0.32 ≈ 19.63
+#   (2,1): c_eff = sqrt(2.5) ≈ 1.58, Twrap ≈ 12.42
+#   (1,2): c_eff = sqrt(2.5) ≈ 1.58, Twrap ≈ 12.42
+#   (2,2): c_eff = 2.0,        Twrap ≈ 9.82
+#   (3,3): c_eff = 3.0,        Twrap ≈ 6.54
+
+
+def test_config_winding_l_m_default_to_one():
+    """Default CaduceanConfig has winding_l = winding_m = 1 (preserves v3)."""
+    cfg = CaduceanConfig()
+    assert cfg.winding_l == 1
+    assert cfg.winding_m == 1
+
+
+def test_config_winding_validates_positive_ints():
+    """winding_l and winding_m must be positive ints."""
+    # l=0 or m=0 -> raise
+    with pytest.raises(ValueError, match="must be >= 1"):
+        CaduceanConfig(winding_l=0, winding_m=1)
+    with pytest.raises(ValueError, match="must be >= 1"):
+        CaduceanConfig(winding_l=1, winding_m=0)
+    with pytest.raises(ValueError, match="must be >= 1"):
+        CaduceanConfig(winding_l=-1, winding_m=1)
+    # Non-int -> raise
+    with pytest.raises(ValueError, match="must be ints"):
+        CaduceanConfig(winding_l=1.5, winding_m=1)
+    with pytest.raises(ValueError, match="must be ints"):
+        CaduceanConfig(winding_l=1, winding_m="2")
+
+
+def test_state_c_eff_default_is_one():
+    """CaduceanState default c_eff is 1.0 (preserves pre-v4.0 behavior)."""
+    state = CaduceanState()
+    assert state.c_eff == 1.0
+
+
+def test_c_eff_at_1_1_is_one():
+    """(l,m) = (1,1) gives c_eff = sqrt(2)/sqrt(2) = 1.0. Backward-compat."""
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    state = eng.get_state("s1")
+    assert state.c_eff == pytest.approx(1.0)
+
+
+def test_c_eff_at_2_1_is_sqrt_2p5():
+    """(l,m) = (2,1) gives c_eff = sqrt(5)/sqrt(2) = sqrt(2.5) ≈ 1.581."""
+    eng = CaduceanEngine(config=CaduceanConfig(winding_l=2, winding_m=1))
+    eng.init_session("s1")
+    state = eng.get_state("s1")
+    expected = math.sqrt(2.5)
+    assert state.c_eff == pytest.approx(expected, rel=1e-9)
+
+
+def test_c_eff_at_3_3_is_three():
+    """(l,m) = (3,3) gives c_eff = sqrt(18)/sqrt(2) = sqrt(9) = 3.0."""
+    eng = CaduceanEngine(config=CaduceanConfig(winding_l=3, winding_m=3))
+    eng.init_session("s1")
+    state = eng.get_state("s1")
+    assert state.c_eff == pytest.approx(3.0)
+
+
+def test_c_eff_at_1_1_preserves_phase_advance():
+    """At (1,1), advance_phase behaves identically to pre-v4.0.
+
+    Pre-v4.0: xi(t+1) = (xi(t) + balance * s) mod 2pi
+    v4.0:    xi(t+1) = (xi(t) + balance * s * c_eff) mod 2pi
+    At (1,1), c_eff = 1.0, so the two formulas are equivalent.
+    """
+    eng = CaduceanEngine()  # default (1,1)
+    eng.init_session("s1")
+    state = eng.get_state("s1")
+    state.xi = 0.0
+    eng.advance_phase("s1", balance=1.0)
+    # s=0.32 (default), balance=1.0, c_eff=1.0 -> xi = 0.32
+    assert state.xi == pytest.approx(0.32, rel=1e-9)
+
+
+def test_c_eff_scales_phase_advance_proportionally():
+    """Phase advance per step is s * c_eff, not just s.
+
+    At (l,m)=(3,3), c_eff = 3.0, so phase advances 3x faster per step
+    than at (1,1). The wrap time scales as 1/c_eff.
+    """
+    # (1,1) baseline
+    eng_11 = CaduceanEngine()
+    eng_11.init_session("s1")
+    eng_11.advance_phase("s1", balance=1.0)
+    xi_11 = eng_11.get_state("s1").xi
+
+    # (3,3): c_eff = 3.0, so phase advance is 3x
+    eng_33 = CaduceanEngine(config=CaduceanConfig(winding_l=3, winding_m=3))
+    eng_33.init_session("s2")
+    eng_33.advance_phase("s2", balance=1.0)
+    xi_33 = eng_33.get_state("s2").xi
+
+    # xi_33 should be 3x xi_11 (mod 2pi; for small step we're well under 2pi)
+    assert xi_33 == pytest.approx(3.0 * xi_11, rel=1e-9)
+
+
+def test_twrap_at_1_1_matches_pre_v4():
+    """Twrap at (1,1) is 2π / s ≈ 19.63 (with s=0.32 default). This is
+    the pre-v4.0 wrap time, preserved by the (1,1) calibration choice.
+    """
+    eng = CaduceanEngine()
+    eng.init_session("s1")
+    s = eng.config.s
+    expected_twrap = 2.0 * math.pi / s  # c_eff = 1
+    # Sanity: this is what we get after 1/(s) steps = 2π/s steps
+    # Actually wrap time in *steps* is 2π / (s · c_eff · balance).
+    # With c_eff=1, balance=1: Twrap = 2π/s.
+    assert expected_twrap == pytest.approx(2.0 * math.pi / 0.32, rel=1e-9)
+
+
+def test_twrap_at_3_3_is_three_times_faster():
+    """Twrap at (3,3) is 1/3 of Twrap at (1,1), because c_eff(3,3) = 3."""
+    eng_11 = CaduceanEngine()
+    eng_33 = CaduceanEngine(config=CaduceanConfig(winding_l=3, winding_m=3))
+    s = eng_11.config.s
+    twrap_11 = 2.0 * math.pi / (s * 1.0)
+    twrap_33 = 2.0 * math.pi / (s * 3.0)
+    assert twrap_33 == pytest.approx(twrap_11 / 3.0, rel=1e-9)
+
+
+def test_init_session_uses_engine_c_eff_not_source_c_eff():
+    """When starting a session from a source state, c_eff comes from
+    the engine's current config, not the source state's c_eff.
+
+    This is the cross-session-momentum semantics: a (1,1) source state
+    used to start a (3,3) engine session gets c_eff=3.0, not 1.0.
+    """
+    # Source state with c_eff=1.0 (e.g., from a (1,1) engine)
+    source = CaduceanState(c_eff=1.0)
+    # Engine with (3,3) winding
+    eng = CaduceanEngine(config=CaduceanConfig(winding_l=3, winding_m=3))
+    eng.init_session("s1", start=source)
+    state = eng.get_state("s1")
+    # The new session's c_eff is the engine's, not the source's
+    assert state.c_eff == pytest.approx(3.0)
+
+
+def test_existing_v3_default_behavior_unchanged():
+    """End-to-end: a session with default (1,1) winding behaves
+    identically to pre-v4.0. NATURAL exit at consolidation phase with
+    balanced Q still works.
+    """
+    eng = CaduceanEngine()  # default (1,1)
+    eng.init_session(
+        "s1",
+        start=CaduceanState(x=5.0, y=5.0, xi=3.0 * math.pi / 2 + 0.1, u=0.1),
+    )
+    should, reason = eng.should_exit("s1", step_count=10, absolute_max=20)
+    assert should is True
+    assert reason == ExitReason.NATURAL

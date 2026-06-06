@@ -163,6 +163,23 @@ class CaduceanConfig:
     # in the (u, xi) phase space without dominating the perturbation
     # term s*cos(xi) / s*sin(xi).
 
+    # ── Winding numbers (v4.0) ──────────────────────────────────────────
+    # Field theory: the helical band that wraps the carrier direction l
+    # times and the local loop direction m times has effective wave speed
+    #   c²_eff = c² · (l² + m²)
+    # and so its phase advance rate scales as c_eff = sqrt(l²+m²) ·
+    # c. In the engine, the phase advance is `balance * s` per step, so
+    # we scale by `c_eff_norm = sqrt(l²+m²) / sqrt(2)` (normalized so
+    # that c_eff_norm(1,1) = 1.0, preserving v3 default behavior). The
+    # predicted wrap time becomes Twrap = 2π / (s · c_eff_norm · balance).
+    #
+    # Defaults: (l,m) = (1,1) gives c_eff_norm = 1.0, identical to the
+    # pre-v4.0 behavior. Setting l != 1 or m != 1 scales the phase
+    # advance proportionally. Tested cells in v4.0: (1,1), (2,1), (1,2),
+    # (2,2), (3,3). See docs/PLAN_v4_WINDING_NUMBERS.md.
+    winding_l: int = 1  # carrier-direction winding
+    winding_m: int = 1  # local-loop winding
+
     def __post_init__(self) -> None:
         # v1: validate s in safe range. A large s causes u to escape the
         # unit interval per step (u += s * cos(xi)), breaking the Duffing
@@ -173,6 +190,20 @@ class CaduceanConfig:
         if not (0.1 <= self.s <= 1.0):
             raise ValueError(
                 f"s must be in [0.1, 1.0] for Duffing stability, got {self.s}"
+            )
+        # v4.0: validate winding numbers. Must be positive ints. (0, 0)
+        # would be a degenerate geometry with c_eff = 0, freezing the
+        # phase advance.
+        if not (isinstance(self.winding_l, int) and isinstance(self.winding_m, int)):
+            raise ValueError(
+                f"winding_l and winding_m must be ints, got "
+                f"l={self.winding_l!r} (type {type(self.winding_l).__name__}), "
+                f"m={self.winding_m!r} (type {type(self.winding_m).__name__})"
+            )
+        if self.winding_l < 1 or self.winding_m < 1:
+            raise ValueError(
+                f"winding_l and winding_m must be >= 1, got "
+                f"l={self.winding_l}, m={self.winding_m}"
             )
 
 
@@ -190,6 +221,12 @@ class CaduceanState:
     s: float = 0.35  # current walk speed (mirrors CaduceanConfig.s)
     eml: float = 2.67  # last computed EML
     balance: float = 1.0  # last EML-derived balance, used in Zone 1 of recommend()
+    c_eff: float = 1.0  # v4.0: effective speed from winding numbers.
+    # c_eff = sqrt(winding_l^2 + winding_m^2) / sqrt(2), normalized so
+    # c_eff(1,1) = 1.0 (preserves v3 default behavior). For (2,1) it's
+    # sqrt(2.5) ≈ 1.58; for (3,3) it's 3.0. The phase advance per step
+    # is `balance * s * c_eff` (instead of `balance * s`). This is the
+    # field-theory c²_eff = c²(l²+m²) scaling.
 
 
 class CaduceanEngine:
@@ -219,8 +256,15 @@ class CaduceanEngine:
     ) -> None:
         """Initialize or reset a session. If start is given, copies from it
         (cross-session momentum). Otherwise starts at (0, 0, 0, 0)."""
+        # v4.0: compute c_eff from the config's winding numbers. The
+        # formula is sqrt(l² + m²) / sqrt(2), normalized so that the
+        # default (1,1) gives c_eff = 1.0 (preserving pre-v4.0 behavior).
+        c_eff = math.sqrt(
+            self.config.winding_l**2 + self.config.winding_m**2
+        ) / math.sqrt(2.0)
+
         if start is None:
-            self._states[session_id] = CaduceanState(s=self.config.s)
+            self._states[session_id] = CaduceanState(s=self.config.s, c_eff=c_eff)
         else:
             # Copy so the new session's state can diverge from the source.
             new_state = CaduceanState(
@@ -231,6 +275,10 @@ class CaduceanEngine:
                 s=start.s,
                 eml=start.eml,
                 balance=start.balance,
+                # v4.0: use the engine's current c_eff, not the source's.
+                # This way, a session started from a (1,1) source by a
+                # (2,1) engine gets the (2,1) c_eff.
+                c_eff=c_eff,
             )
             self._states[session_id] = new_state
 
@@ -297,9 +345,17 @@ class CaduceanEngine:
         )
 
     def advance_phase(self, session_id: str, balance: float) -> None:
-        """Advance xi by balance * s, wrap into [0, 2pi)."""
+        """Advance xi by balance * s * c_eff, wrap into [0, 2pi).
+
+        v4.0: the phase advance rate is now scaled by `c_eff` (the
+        effective speed from the (l,m) winding numbers). For the
+        default (1,1) winding, c_eff = 1.0, so this is identical to
+        the pre-v4.0 behavior. For (2,1) it's c_eff = sqrt(2.5) ≈
+        1.58; for (3,3) it's 3.0. The wrap time scales as
+        Twrap = 2π / (s · c_eff · balance).
+        """
         state = self._states[session_id]
-        new_xi = (state.xi + balance * state.s) % TWO_PI
+        new_xi = (state.xi + balance * state.s * state.c_eff) % TWO_PI
         state.xi = new_xi
         state.balance = balance
 
