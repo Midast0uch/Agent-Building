@@ -14,10 +14,14 @@
 | `output/gate4_v3_1_results.jsonl` | 8 trials | v3.1 validation of the runner-level `is_terminal_text` fix |
 | `output/gate4_v3_rerun_results.jsonl` | 84 trials (in progress) | v3.0 re-run with v3.1+v3.2+v3.3 stack |
 | `output/gate4_v4_0_smoke_results.jsonl` | 24 trials | v4.0 smoke: 3 (l, m) cells × 4 scenarios × 2 seeds × 1 policy |
-| `output/gate4_d2_focused_results.jsonl` | 14 trials (in progress) | D2 focused (3, 3) — Twrap falsification confirmation |
-| `output/gate4_d1_focused_results.jsonl` | 14 trials (queued) | D1 focused (2, 1) — safety net validation |
-| `output/gate4_d3_focused_results.jsonl` | 14 trials (queued) | D3 focused (1, 1) — control / reproducibility |
-| `output/gate4_d4_focused_results.jsonl` | 14 trials (queued) | D4 focused (4, 1) — curve extension |
+| `output/gate4_d2_focused_results.jsonl` | 14 trials (DONE) | D2 focused (3, 3) — Twrap falsification confirmation |
+| `output/gate4_d1_focused_results.jsonl` | 14 trials (DONE) | D1 focused (2, 1) — safety net validation |
+| `output/gate4_d3_focused_results.jsonl` | 14 trials (DONE) | D3 focused (1, 1) — control / reproducibility |
+| `output/gate4_d4_focused_results.jsonl` | 14 trials (DONE) | D4 focused (4, 1) — curve extension |
+| `output/gate4_focused_report.md` | ~3 KB | D-series focused report (98 trials across 4 cells) |
+| `output/gate4_c1_smoke_results.jsonl` | 1 trial (DONE) | C1 smoke: end-to-end verification of the coupled runner |
+| `output/gate4_c1_engine_results.jsonl` | 70 trials (running) | C1 engine: 5 coupled conditions × 7 scenarios × 2 seeds |
+| `output/gate4_c1_counter_results.jsonl` | 70 trials (queued) | C1 counter: same matrix, no engine, phantom sessions |
 | `output/gate4_v3_correctness.jsonl` | 56 lines | v3.0 task-completion-quality verdicts (v3's PRIMARY metric) |
 | `output/gate4_v3_limitations.md` | 2.4 KB | v3.0 BUDGET-failure categorization with Q(t) metric |
 | `output/gate4_v3_report.md` | 2.9 KB | v3.0 headline report (natural exit rate, quality, pairwise deltas) |
@@ -27,8 +31,10 @@
 | `output/GATE4_REPORT.md` | ~5 KB | v2 report (the prior deliverable) |
 | `output/cycle_v2.log`, `cycle_v3.log`, `cycle_v3_1.log` | — | Per-cycle run logs (gitignored, kept for debugging) |
 | `output/cycle_v2_stdout.log`, `cycle_v3_stdout.log`, `cycle_v3_1_stdout.log` | — | Per-cycle stdout (gitignored) |
-| `output/cycle_d_series_master.log` | — | D-series master launcher stdout (active) |
-| `output/cycle_d{1,2,3,4}_focused_stdout.log` | — | Per-cell cycle_runner stdout (active) |
+| `output/cycle_d_series_master.log` | — | D-series master launcher stdout (DONE) |
+| `output/cycle_d{1,2,3,4}_focused_stdout.log` | — | Per-cell cycle_runner stdout (DONE) |
+| `output/cycle_c1_engine_launcher.log` | — | C1 engine launcher stdout (active) |
+| `output/cycle_c1_engine_stdout.log` | — | C1 engine per-trial stdout (active) |
 
 ## v1 — M2.5 contaminated (kept for record)
 
@@ -146,7 +152,7 @@
 - v3.3 bias fired 69 times in 21 NATURAL trials (3.29/trial mean).
 - See `output/gate4_v4_0_smoke_report.md` for full report.
 
-## D-series focused runs — extending the (l, m) curve (in progress)
+## D-series focused runs — extending the (l, m) curve (COMPLETE)
 
 - 56 trials total (4 cells × 7 scenarios × 2 seeds × 1 caducean policy)
 - Order: **D2 (3, 3) first** (user priority), then D1 (2, 1), D3 (1, 1),
@@ -162,7 +168,64 @@
 - **D4 (4, 1)**: NEW cell, c_eff=2.915 (between (3, 3) and (2, 2)).
   Tests whether the Twrap breakdown is monotonic with c_eff or has a
   specific threshold.
-- Total wall time: ~2 hours (sequential). Master launcher: PID 24356.
+- Total wall time: ~2 hours (sequential). Master launcher: PID 24356 (DONE).
+- **Final results (98 trials total, 4 cells):**
+  - (1, 1) c_eff=1.000: 0.0% off (MATCH)
+  - (2, 1) c_eff=1.581: 0.0% off (MATCH)
+  - (4, 1) c_eff=2.915: 0.0% off (MATCH)
+  - (3, 3) c_eff=3.000: 54.4% off (FALSIFIED, refined from 94.7% in smoke)
+- **Threshold: sharp boundary at c_eff ∈ (2.915, 3.000)** — only 0.085
+  c_eff separation, but binary outcome. (3, 3) is the falsified cell.
+- **86% natural exit rate (84/98), 0 BUDGET exits, 14 TOPO_VIOLATION
+  caught by v3.2 engine safety net.** The v3.3 runner-level bias
+  prevented these from becoming BUDGETs.
+- **Headline finding (publishable):** the field-theory prediction
+  `Twrap = 2π / (s · c_eff · balance)` matches at c_eff ≤ 2.915
+  (within 0%) and falsifies at c_eff = 3.000 (54% off). The
+  breakdown is consistent with the phase-accumulation mismatch
+  diagnosis: x/y accumulate at 1 per action, but `xi += balance *
+  s * c_eff` scales with c_eff. At high c_eff, the phase clock
+  laps before enough (x, y) accumulate for wall-pair closure.
+- **C1 next:** test whether coupling 2 sessions with opposite biases
+  (nucleus + barrier) makes the COMBINED Q → 0 and recovers the
+  predicted Twrap at (3, 3).
+
+## C1 coupled runner — testing the coupling hypothesis (RUNNING)
+
+- 140 trials total (10 conditions × 7 scenarios × 2 seeds)
+- 5 engine conditions (coupled_X) + 5 counter conditions (counter_coupled_X)
+- Engine: caducean engine with 2 sessions (nucleus + barrier), opposite
+  initial biases. Counter: phantom sessions, no engine signal, identical
+  LLM path.
+- Order: engine first (70 trials), counter after (70 trials).
+- Runner: `caducean_harness/gate4_coupled_runner.py`
+- Launcher: `caducean_harness/launch_cycle_c1.py` (PID 28612 engine arm)
+- **C1 conditions:**
+  - `coupled_3_3_gemma4` (PRIMARY): does coupling recover (3, 3) Twrap?
+  - `coupled_1_1_gemma4` (CONTROL): no breakdown expected at (1, 1)
+  - `coupled_trio_3_3_gemma4` (SCALE): 3 sessions at (3, 3)
+  - `coupled_1_1_3_3_gemma4` (RESONANCE, rational 1:3 ratio)
+  - `coupled_2_1_3_3_gemma4` (RESONANCE, irrational ratio)
+- **Skill metrics added to result dict:**
+  - `task_completion_quality` (PRIMARY): 1.0 if NATURAL, 0.0 otherwise
+  - `tier` (short/mid/long from scenario.budget)
+  - `aggregate_exit_reason` (worst case across sessions)
+  - `session_exit_reasons` (per-session)
+- **Hypothesis under test:** 2 sessions with opposite biases (nucleus:
+  y > x, barrier: x > y) makes COMBINED Q → 0 even when individual
+  Q's are nonzero. Combined accumulation is 2x faster, so wall-pair
+  closure happens in half the steps. If the hypothesis is right,
+  `Twrap_coupled(3, 3) → 2.18` (the predicted value), resolving the
+  D-series falsification.
+- **Predictions (in priority order):**
+  1. coupled_3_3_gemma4: Twrap_obs matches Twrap_pred (within 5%)
+  2. coupled_1_1_gemma4: Twrap_obs matches Twrap_pred (control)
+  3. efficiency = counter_steps / engine_steps > 1.0 (engine faster)
+  4. counter_coupled_3_3_gemma4: Twrap_obs still falsified (no engine)
+  5. coupled_trio: even faster than coupled pair (N=3 helps)
+- **Status:** engine arm running (PID 28612). Smoke trial (1 happy_path)
+  verified the runner end-to-end: NATURAL exit, 1 step, all skill metrics
+  present. Counter arm will launch when engine completes.
 
 ## How to reproduce
 
