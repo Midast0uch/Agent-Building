@@ -90,13 +90,27 @@ def trajectory_phase_per_step(trial: dict) -> float:
     """Mean phase advance per step from the trajectory.
 
     Returns 0.0 if trajectory is empty (e.g., is_done on step 0).
+    Properly unwraps phase across 2π boundaries.
     """
     traj = trial.get("trajectory") or []
     if len(traj) < 2:
         return 0.0
-    first_phase = traj[0].get("phase", 0.0)
-    last_phase = traj[-1].get("phase", 0.0)
-    return (last_phase - first_phase) / (len(traj) - 1)
+
+    total_phase_advance = 0.0
+    prev_phase = traj[0].get("phase", 0.0)
+    for step in traj[1:]:
+        curr_phase = step.get("phase", 0.0)
+        delta = curr_phase - prev_phase
+        # Handle 2π wrapping: if delta is large negative, it wrapped forward
+        if delta < -math.pi:
+            delta += 2.0 * math.pi
+        # If delta is large positive (> π), it wrapped backward (unlikely but handle)
+        elif delta > math.pi:
+            delta -= 2.0 * math.pi
+        total_phase_advance += delta
+        prev_phase = curr_phase
+
+    return total_phase_advance / (len(traj) - 1)
 
 
 def trajectory_mean_balance(trial: dict) -> float:

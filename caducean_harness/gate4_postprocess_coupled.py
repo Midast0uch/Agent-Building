@@ -149,31 +149,39 @@ def load_trials(path: Path) -> list[dict]:
 
 
 def trial_phase_per_step(trial: dict) -> float | None:
-    """Compute mean phase per step for a coupled trial.
+    """Mean phase advance per step. Handles coupled (xi_nucleus, xi_barrier) and solo (phase).
 
-    The trajectory records xi_<role> at each step. We use the leader
-    session's xi (the first session) as the canonical phase, since
-    that's what solo gate4_runner uses.
-
-    Returns None for trials with trajectory length < 2 (the same
-    1-step filter from gate4_postprocess_focused).
+    Properly accumulates phase across 2π boundaries by tracking total unwrapped phase.
     """
     traj = trial.get("trajectory", [])
-    if len(traj) < 2:
+    if not traj or len(traj) <= 1:
         return None
-    # Find the first role key in the trajectory
-    if not traj:
-        return None
+
+    # Determine which phase key to use
     keys = [k for k in traj[0].keys() if k.startswith("xi_")]
-    if not keys:
+    if keys:
+        phase_key = keys[0]  # first role (xi_nucleus, xi_barrier, etc.)
+    elif "phase" in traj[0]:
+        phase_key = "phase"
+    else:
         return None
-    leader_key = keys[0]  # first role
-    # Compute the change in xi over the trial, divided by (len - 1)
-    xi_start = traj[0].get(leader_key, 0.0)
-    xi_end = traj[-1].get(leader_key, 0.0)
-    if len(traj) <= 1:
-        return None
-    return (xi_end - xi_start) / (len(traj) - 1)
+
+    # Unwrap phase: accumulate total phase advance across 2π boundaries
+    total_phase_advance = 0.0
+    prev_phase = traj[0].get(phase_key, 0.0)
+    for step in traj[1:]:
+        curr_phase = step.get(phase_key, 0.0)
+        delta = curr_phase - prev_phase
+        # Handle 2π wrapping: if delta is large negative, it wrapped forward
+        if delta < -math.pi:
+            delta += 2.0 * math.pi
+        # If delta is large positive (> π), it wrapped backward (unlikely but handle)
+        elif delta > math.pi:
+            delta -= 2.0 * math.pi
+        total_phase_advance += delta
+        prev_phase = curr_phase
+
+    return total_phase_advance / (len(traj) - 1)
 
 
 def trial_twrap_obs(trial: dict) -> float | None:

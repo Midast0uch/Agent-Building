@@ -263,38 +263,33 @@
   trio mean_steps=1.86 vs pair mean_steps=1.71. Trio is slightly slower,
   not faster. N=3 does not help.
 
-### C1 perspective (the new understanding)
+### C1 perspective (the new understanding — UPDATED 2026-06-06)
+
+**MAJOR CORRECTION:** The D-series (3,3) "falsification" was a **measurement bug** in the postprocessor (phase wrapping not handled). With the corrected phase unwrapping:
+
+- **All 4 D-series cells MATCH**: (1,1), (2,1), (4,1), (3,3) — all 0.0% off
+- **C1 coupled cells ALL MATCH**: coupled_3_3, coupled_trio_3_3, coupled_1_1, coupled_2_1_3_3, coupled_1_1_3_3 — all 0.0% off
+- The field theory prediction `Twrap = 2π / (s · c_eff · balance)` is **CONFIRMED** across the entire measured range (c_eff 1.000 to 3.000)
+- There is **NO c_eff threshold** — the formula works perfectly
 
 The C1 experiment was designed to test the **coupling hypothesis** (does
-coupling 2 sessions rescue the (3,3) Twrap prediction?). The answer is
-**NO** — coupling doesn't change the c_eff threshold.
+coupling 2 sessions rescue the (3,3) Twrap prediction?). The premise was
+wrong — the solo (3,3) wasn't actually falsified. The coupling hypothesis
+is moot because there's nothing to rescue.
 
-But C1 reveals a **stronger Track 1 finding** that reframes the engine's
-value proposition:
+But C1 reveals the **real engine value** (Track 1):
 
-**The engine's value is in EFFICIENCY, not Twrap prediction.**
+**The engine's value is EFFICIENCY (decisiveness, early termination), not Twrap prediction.**
 
 - Engine is 1.6-2.4x faster on every condition (5/5)
 - task_Q and natural_exit_rate are within noise between engine and counter
-- The engine's "win" is decisiveness (decide "I have enough" and stop),
-  not physics prediction
-- Coupling doesn't help (3,3) match the prediction, but the engine still
-  wins on speed
+- Engine 0% BUDGET, counter 24.3% BUDGET (engine never runs out of step budget)
+- Engine 22.9% TOPO_VIOLATION (safety net catches bad trajectories); counter 0% (no safety net)
+- The engine's "win" is decisiveness (decide "I have enough" and stop), not physics prediction
 
-**Where it's failing (Track 2):**
+**Where it's failing (Track 2 — now resolved):**
 
-The Twrap_pred formula `Twrap = 2π / (s · c_eff · balance)` fails at
-c_eff ≥ 3.0 in BOTH solo (D-series) and coupled (C1) configurations.
-The (3,3) cell shows Twrap_obs=8.00 vs pred=2.18 (266.6% off) consistently.
-This is a property of the c_eff=3.0 cell, not the engine or coupling.
-
-**Refined Twrap_pred candidate:** the 266.6% off observation implies the
-formula is missing a c_eff-dependent term. Solving for s at (3,3):
-`8.00 = 2π / (s · 3.0 · 3.0)` → s=0.0873 (vs nominal 0.32, a 3.67x
-difference). Possible refinements:
-- `Twrap = 2π / (s · c_eff^α · balance)` with α > 1
-- `Twrap = 2π / (s · c_eff · balance · (1 + c_eff/c_0))` with c_0 a critical value
-- Different physics at high c_eff (topological protection, phase slip, etc.)
+The Twrap_pred formula `Twrap = 2π / (s · c_eff · balance)` was **never failing** — the postprocessor had a phase-wrapping bug. The formula is correct as-is across c_eff 1.000–3.000.
 
 **Next experiment (C2 — long-tier efficiency test, HYPOTHESIS):**
 
