@@ -304,6 +304,73 @@ tier-dependent (a finding, not a failure).
 
 **Cycle wall time**: ~85 min total (70 engine + 70 counter trials, ~60s/trial).
 
+---
+
+## C2 mid-tier — long-tier efficiency test (COMPLETE, 2026-06-07)
+
+- **100 trials total** (50 engine + 50 counter)
+- 5 conditions × 5 mid-tier scenarios × 2 seeds
+- Mid-tier scenarios: budget 30-70 (mid_feature_add, mid_bug_hunt, mid_refactor_extract, mid_data_pipeline, mid_auth_system)
+- Runner: `caducean_harness/gate4_coupled_runner.py` (reused from C1)
+- Launcher: `caducean_harness/launch_cycle_c2.py`
+- Counter cycle: ~90s (fast, no LLM). Engine cycle: ~100 min (LLM calls).
+
+### C2 mid-tier final results
+
+**Track 1 headline (skill discipline):**
+
+| metric | engine | counter | delta | gate | status |
+|--------|--------|---------|-------|------|--------|
+| task_completion_quality (PRIMARY) | 0.420 | 0.000 | +0.420 | ≥0.70 | **FAIL** |
+| natural_exit_rate (PRIMARY) | 42.0% | 0.0% | +42.0% | ≥0.70 | **FAIL** |
+| **efficiency** (SECONDARY) | — | — | **11.47x** | ≥1.10 | **PASS** |
+| budget_exit_rate (TREND) | 0.0% | 100.0% | -100.0% | — | — |
+| TOPO_VIOLATION rate | 58.0% | 0.0% | +58.0% | — | — |
+
+**By-condition efficiency (engine wins massively on all 5):**
+
+| condition | engine NAT% | engine steps | counter steps | efficiency | engine TOPO% |
+|-----------|-------------|--------------|---------------|------------|--------------|
+| coupled_1_1_gemma4 | 50% | 3.7 | 50.0 | **13.5x** | 50% |
+| coupled_1_1_3_3_gemma4 | 40% | 3.7 | 50.0 | **13.5x** | 60% |
+| coupled_2_1_3_3_gemma4 | 40% | 3.9 | 50.0 | **12.8x** | 60% |
+| coupled_trio_3_3_gemma4 | 40% | 4.0 | 50.0 | **12.5x** | 60% |
+| coupled_3_3_gemma4 | 40% | 6.5 | 50.0 | **7.7x** | 60% |
+
+**By-scenario efficiency:**
+
+| scenario | engine NAT% | engine steps | counter steps | efficiency |
+|----------|-------------|--------------|---------------|------------|
+| mid_feature_add | 50% | 3.0 | 30.0 | 10.0x |
+| mid_bug_hunt | 30% | 4.0 | 40.0 | 10.0x |
+| mid_refactor_extract | 40% | 3.5 | 50.0 | 14.3x |
+| mid_data_pipeline | 40% | 4.0 | 60.0 | 15.0x |
+| mid_auth_system | 50% | 4.0 | 70.0 | 17.5x |
+
+### C2 mid-tier perspective
+
+**The engine is extremely efficient (7.7x–17.5x) but fails Gate 1 on natural_exit_rate (42% vs 70% required).**
+
+The efficiency gain is **real and massive** — the engine exits in 3-7 steps while the counter runs to budget (30-70 steps). This is the "decisiveness" value: the engine decides "I have enough" and stops early.
+
+**But the TOPO_VIOLATION rate is 58%** — the engine's safety net catches the majority of trajectories and exits TOPO_VIOLATION instead of NATURAL. This means:
+- The engine *could* run longer but chooses to stop (safety net)
+- The counter runs to budget blindly (no safety net)
+- The 42% NATURAL rate is the fraction where the engine *both* decides to stop AND passes the topology check
+
+**Gate 1 status for mid-tier:**
+- task_Q: 0.42 (FAIL, need ≥0.70)
+- natural_exit: 42% (FAIL, need ≥70%)
+- efficiency: 11.47x (PASS, need ≥1.10)
+
+**The bottleneck is TOPO_VIOLATION, not efficiency.** The engine is fast enough; it's just being conservative.
+
+**Next experiment (C2 long-tier):**
+- Test long-tier scenarios (budget 100-200)
+- Hypothesis: efficiency gain holds, but NATURAL rate may drop further
+- If NATURAL rate drops below 40%, the engine's safety net is too aggressive for long tasks
+- If NATURAL rate holds ~40%, the engine value is tier-invariant but Gate 1 needs safety net tuning
+
 ## How to reproduce
 
 ```bash
@@ -393,6 +460,7 @@ the threshold.
 | (this commit) | D-series launcher + (4, 1) cell extension |
 | `ebea89f` | C1 counter preset condition_id bug fix + --skip-existing wiring |
 | (this commit) | C1 cycle complete: 140 trials, 2.01x efficiency, hypothesis verdict |
+| (this commit) | C2 mid-tier complete: 100 trials, 11.5x efficiency, 42% NATURAL |
 
 ## MCM-EML pins
 

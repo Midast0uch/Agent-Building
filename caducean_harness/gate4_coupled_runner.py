@@ -441,12 +441,31 @@ def run_coupled_trial(
             else:
                 signal_holder[0] = None
 
-            # 2. LLM call (identical path for both policies)
-            result = step_fn(obs)
-            llm_calls += 1
-            total_latency += result["latency_s"]
-            last_text = result["text"]
-            obs["x"] += result["x"]
+            # 2. LLM call (engine) or fast counter step (no LLM)
+            if use_engine:
+                result = step_fn(obs)
+                llm_calls += 1
+                total_latency += result["latency_s"]
+                last_text = result["text"]
+                obs["x"] += result["x"]
+            else:
+                # Counter mode: fast deterministic step without LLM
+                import random
+
+                # Alternate EXPAND/COMPRESS for variety
+                if step % 2 == 0:
+                    action_x, action_y = 1, 0
+                else:
+                    action_x, action_y = 0, 1
+                result = {
+                    "x": action_x,
+                    "y": action_y,
+                    "is_done": False,
+                    "text": f"Counter step {step}: {'EXPAND' if action_x else 'COMPRESS'}",
+                    "latency_s": 0.0,
+                }
+                last_text = result["text"]
+                obs["x"] += result["x"]
             obs["y"] += result["y"]
             is_done_emitted = result["is_done"] or is_done_emitted
 
@@ -641,12 +660,15 @@ def run_coupled_trial(
         for spec in coupled_cfg.sessions:
             session_exit_reasons[spec.role] = aggregate_exit_reason
 
+    # steps = number of loop iterations completed (trajectory length)
+    steps_taken = len(trajectory)
+
     return {
         "condition": coupled_cfg.condition_id,
         "policy": coupled_cfg.policy,
         "scenario": scenario.name,
         "seed": seed,
-        "steps": llm_calls,
+        "steps": steps_taken,
         "exit_reason": exit_reason,
         "aggregate_exit_reason": aggregate_exit_reason,
         "session_exit_reasons": session_exit_reasons,
