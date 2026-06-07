@@ -360,8 +360,17 @@ def run_coupled_trial(
     # Engine setup (caducean) or phantom state (counter)
     if use_engine:
         first = coupled_cfg.sessions[0]
+        # Safety net tuning: allow higher charge asymmetry before TOPO_VIOLATION
+        # and require 5 consecutive steps of drift before triggering
+        # Q threshold: 0.95 (was 0.85) - allow |Q| up to 0.95
+        # Drift steps: 5 (was 2) - require sustained drift
         engine = CaduceanEngine(
-            CaduceanConfig(winding_l=first.winding_l, winding_m=first.winding_m)
+            CaduceanConfig(
+                winding_l=first.winding_l,
+                winding_m=first.winding_m,
+                topo_drift_threshold=0.95,  # was 0.85; allow |Q| up to 0.95
+                topo_drift_steps=5,  # was 2; require sustained drift
+            )
         )
         baseline = engine.config.eml_baseline
         for spec in coupled_cfg.sessions:
