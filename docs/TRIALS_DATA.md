@@ -463,8 +463,14 @@ The engine's performance is **fundamentally tier-dependent**:
 
 **Root cause:** The safety net triggers on charge asymmetry |Q| > threshold.
 - Short tier: exits at step 1 (before safety net checks)
-- Mid tier: runs 3-31 steps, safety net catches stable Q ≈ -0.85 to -0.875
+- Mid tier: runs 3-31 steps, safety net catches Q growing beyond threshold
 - Long tier: exits at 6-10 steps (before safety net accumulates 5 drift steps)
+
+**Critical finding — trajectory vs internal state discrepancy:**
+The trajectory records the LLM's output (x=2, y=31 → Q=0.853), but the engine's
+**internal state** has different values (x=1, y=30 → Q=0.903). The safety net
+uses the **engine's internal state**, which exceeds 0.90 at step 29. This
+explains why the trajectory shows Q=0.853 but the safety net correctly triggers.
 
 **The mid-tier "valley" is a real phenomenon:** The engine is too fast for the
 safety net to be permissive, but too slow to exit before the safety net fires.
