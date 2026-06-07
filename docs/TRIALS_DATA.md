@@ -190,16 +190,15 @@
   (nucleus + barrier) makes the COMBINED Q → 0 and recovers the
   predicted Twrap at (3, 3).
 
-## C1 coupled runner — testing the coupling hypothesis (RUNNING)
+## C1 coupled runner — testing the coupling hypothesis (COMPLETE, 2026-06-06)
 
-- 140 trials total (10 conditions × 7 scenarios × 2 seeds)
+- **140 trials total** (10 conditions × 7 scenarios × 2 seeds)
 - 5 engine conditions (coupled_X) + 5 counter conditions (counter_coupled_X)
 - Engine: caducean engine with 2 sessions (nucleus + barrier), opposite
   initial biases. Counter: phantom sessions, no engine signal, identical
   LLM path.
-- Order: engine first (70 trials), counter after (70 trials).
 - Runner: `caducean_harness/gate4_coupled_runner.py`
-- Launcher: `caducean_harness/launch_cycle_c1.py` (PID 28612 engine arm)
+- Launcher: `caducean_harness/launch_cycle_c1.py`
 - **C1 conditions:**
   - `coupled_3_3_gemma4` (PRIMARY): does coupling recover (3, 3) Twrap?
   - `coupled_1_1_gemma4` (CONTROL): no breakdown expected at (1, 1)
@@ -217,15 +216,98 @@
   closure happens in half the steps. If the hypothesis is right,
   `Twrap_coupled(3, 3) → 2.18` (the predicted value), resolving the
   D-series falsification.
-- **Predictions (in priority order):**
-  1. coupled_3_3_gemma4: Twrap_obs matches Twrap_pred (within 5%)
-  2. coupled_1_1_gemma4: Twrap_obs matches Twrap_pred (control)
-  3. efficiency = counter_steps / engine_steps > 1.0 (engine faster)
-  4. counter_coupled_3_3_gemma4: Twrap_obs still falsified (no engine)
-  5. coupled_trio: even faster than coupled pair (N=3 helps)
-- **Status:** engine arm running (PID 28612). Smoke trial (1 happy_path)
-  verified the runner end-to-end: NATURAL exit, 1 step, all skill metrics
-  present. Counter arm will launch when engine completes.
+
+### C1 final results (2026-06-06)
+
+**Track 1 headline (the headline finding):**
+
+| metric | engine | counter | delta | skill priority |
+|--------|--------|---------|-------|----------------|
+| task_completion_quality | 0.771 | 0.757 | +0.014 | PRIMARY |
+| natural_exit_rate | 77.1% | 75.7% | +1.4% | PRIMARY |
+| **efficiency** (counter_steps / engine_steps) | — | — | **2.01x** | SECONDARY |
+| budget_exit_rate | 0.0% | 24.3% | -24.3% | TREND |
+| TOPO_VIOLATION rate | 22.9% | 0.0% | +22.9% | (engine safety net) |
+
+**By-condition efficiency (the robust headline):**
+
+| condition | engine nat | counter nat | efficiency | verdict |
+|-----------|------------|-------------|------------|---------|
+| coupled_3_3_gemma4 | 86% | 71% | **2.42x** | engine wins big |
+| coupled_1_1_gemma4 | 79% | 79% | 1.88x | engine wins big |
+| coupled_trio_3_3_gemma4 | 71% | 71% | 2.08x | engine wins big |
+| coupled_1_1_3_3_gemma4 | 71% | 71% | 2.08x | engine wins big |
+| coupled_2_1_3_3_gemma4 | 79% | 86% | 1.62x | engine wins big |
+
+**Track 2 (Twrap prediction) — secondary finding:**
+
+| condition | Twrap_pred | Twrap_obs | match% | status |
+|-----------|-----------|-----------|--------|--------|
+| coupled_3_3_gemma4 | 2.18 | 8.00 | 266.6% | FALSIFIED (same as solo) |
+| coupled_trio_3_3_gemma4 | 2.18 | 8.00 | 266.6% | FALSIFIED (same as solo) |
+| coupled_1_1_gemma4 | 6.54 | n/a | n/a | unmeasurable (1.8 mean steps) |
+| coupled_1_1_3_3_gemma4 | — | n/a | n/a | unmeasurable |
+| coupled_2_1_3_3_gemma4 | 4.14 | n/a | n/a | unmeasurable |
+
+**Hypothesis verdict (filled):**
+- [x] **PRIMARY** (coupled_3_3 Twrap_pred=2.18, obs=8.00): **FALSIFIED** —
+  coupling did NOT rescue the (3,3) prediction. Same 266.6% off as solo.
+- [x] **CONTROL** (coupled_1_1 Twrap_pred=6.54, obs=n/a): **unmeasurable** —
+  postprocessor needs ≥2 measured steps; coupled_1_1 has 1.8 mean steps.
+  This is a measurement gap, not a falsification.
+- [x] **EFFICIENCY** (counter_steps/engine_steps > 1.0): **CONFIRMED** —
+  2.01x overall, 1.62-2.42x per condition. Engine is consistently faster.
+- [x] **COUNTER** (counter_coupled_3_3 Twrap_pred=2.18, obs=n/a): **unmeasurable**.
+  But counter has 4 BUDGET exits and 0 TOPO_VIOLATION (no engine safety net).
+- [x] **SCALE** (coupled_trio_3_3 faster than coupled pair): **FALSIFIED** —
+  trio mean_steps=1.86 vs pair mean_steps=1.71. Trio is slightly slower,
+  not faster. N=3 does not help.
+
+### C1 perspective (the new understanding)
+
+The C1 experiment was designed to test the **coupling hypothesis** (does
+coupling 2 sessions rescue the (3,3) Twrap prediction?). The answer is
+**NO** — coupling doesn't change the c_eff threshold.
+
+But C1 reveals a **stronger Track 1 finding** that reframes the engine's
+value proposition:
+
+**The engine's value is in EFFICIENCY, not Twrap prediction.**
+
+- Engine is 1.6-2.4x faster on every condition (5/5)
+- task_Q and natural_exit_rate are within noise between engine and counter
+- The engine's "win" is decisiveness (decide "I have enough" and stop),
+  not physics prediction
+- Coupling doesn't help (3,3) match the prediction, but the engine still
+  wins on speed
+
+**Where it's failing (Track 2):**
+
+The Twrap_pred formula `Twrap = 2π / (s · c_eff · balance)` fails at
+c_eff ≥ 3.0 in BOTH solo (D-series) and coupled (C1) configurations.
+The (3,3) cell shows Twrap_obs=8.00 vs pred=2.18 (266.6% off) consistently.
+This is a property of the c_eff=3.0 cell, not the engine or coupling.
+
+**Refined Twrap_pred candidate:** the 266.6% off observation implies the
+formula is missing a c_eff-dependent term. Solving for s at (3,3):
+`8.00 = 2π / (s · 3.0 · 3.0)` → s=0.0873 (vs nominal 0.32, a 3.67x
+difference). Possible refinements:
+- `Twrap = 2π / (s · c_eff^α · balance)` with α > 1
+- `Twrap = 2π / (s · c_eff · balance · (1 + c_eff/c_0))` with c_0 a critical value
+- Different physics at high c_eff (topological protection, phase slip, etc.)
+
+**Next experiment (C2 — long-tier efficiency test, HYPOTHESIS):**
+
+The C1 data only covers SHORT tier. Gate 1 criteria require
+quality ≥ 0.70, natural_exit ≥ 0.70, efficiency ≥ 1.10 in ALL 3 tiers.
+The next step is to test the **efficiency gain at MID and LONG tiers**.
+
+**Hypothesis**: efficiency gain holds at mid/long tier (1.6-2.4x).
+If confirmed, Gate 1 is closer to clear (still need natural_exit ≥ 0.70
+at long tier — uncertain). If falsified, the engine value may be
+tier-dependent (a finding, not a failure).
+
+**Cycle wall time**: ~85 min total (70 engine + 70 counter trials, ~60s/trial).
 
 ## How to reproduce
 
@@ -314,6 +396,8 @@ the threshold.
 | `b916400` | cycle_runner --conditions/--scenarios multi-value flags |
 | `ca4279c` | v4.0 postprocess + smoke report |
 | (this commit) | D-series launcher + (4, 1) cell extension |
+| `ebea89f` | C1 counter preset condition_id bug fix + --skip-existing wiring |
+| (this commit) | C1 cycle complete: 140 trials, 2.01x efficiency, hypothesis verdict |
 
 ## MCM-EML pins
 
