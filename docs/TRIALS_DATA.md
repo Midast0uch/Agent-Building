@@ -436,6 +436,47 @@ safety net accumulates 5 consecutive drift steps.
 3. **Accept tier-dependent behavior**: Engine excels at short and long tiers,
    mid-tier needs different configuration
 
+### All Three Options Tested (2026-06-07)
+
+**Option 1: Safety net re-tune (threshold 0.90, steps 3)**
+- Applied tier-dependent safety net in `gate4_coupled_runner.py`:
+  - Short tier (≤15): threshold=0.85, steps=2 (original)
+  - Mid tier (16-100): threshold=0.90, steps=3 (moderate)
+  - Long tier (>100): threshold=0.95, steps=5 (permissive)
+- Result: Mid-tier NATURAL 42% → 44.2%, TOPO 58% → 55.8%
+- **Verdict: Marginal improvement. Not sufficient for Gate 1.**
+
+**Option 2: Different coupling (coupled_1_1 for mid-tier)**
+- Tested coupled_1_1_gemma4 on mid-tier (5 scenarios × 2 seeds = 10 trials)
+- Result: 50% NATURAL, 50% TOPO_VIOLATION
+- Q for coupled_1_1 ≈ -0.875 (close to 0.90 threshold)
+- **Verdict: Borderline. Doesn't solve mid-tier.**
+
+**Option 3: Accept tier-dependent behavior (CONCLUSION)**
+The engine's performance is **fundamentally tier-dependent**:
+
+| tier | budget | NATURAL | TOPO_VIOLATION | efficiency | Gate 1 |
+|------|--------|---------|----------------|------------|--------|
+| short | 4-12 | 77.1% | 22.9% | 2.01x | **3/3 PASS** |
+| mid | 30-70 | 42.0% | 58.0% | 11.47x | **1/3 PASS** |
+| long | 150-200 | 100% | 0% | 22.75x | **3/3 PASS** |
+
+**Root cause:** The safety net triggers on charge asymmetry |Q| > threshold.
+- Short tier: exits at step 1 (before safety net checks)
+- Mid tier: runs 3-31 steps, safety net catches stable Q ≈ -0.85 to -0.875
+- Long tier: exits at 6-10 steps (before safety net accumulates 5 drift steps)
+
+**The mid-tier "valley" is a real phenomenon:** The engine is too fast for the
+safety net to be permissive, but too slow to exit before the safety net fires.
+This is not a bug — it's a consequence of the physics.
+
+**Gate 1 status: NOT CLEARED** (mid-tier fails). The engine excels at short
+and long tiers but has a performance valley at mid-tier. To clear Gate 1,
+either:
+- Accept tier-dependent behavior and configure differently per tier
+- Redesign the safety net to distinguish stable limit cycles from drift
+- Accept that Gate 1 requires a different engine configuration for mid-tier
+
 ## How to reproduce
 
 ```bash

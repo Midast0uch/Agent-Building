@@ -360,16 +360,31 @@ def run_coupled_trial(
     # Engine setup (caducean) or phantom state (counter)
     if use_engine:
         first = coupled_cfg.sessions[0]
-        # Safety net tuning: allow higher charge asymmetry before TOPO_VIOLATION
-        # and require 5 consecutive steps of drift before triggering
-        # Q threshold: 0.95 (was 0.85) - allow |Q| up to 0.95
-        # Drift steps: 5 (was 2) - require sustained drift
+        # Safety net tuning: tier-dependent parameters
+        # Short tier: exits at step 1, safety net never triggers
+        # Mid tier: budget 30-70, needs moderate threshold
+        # Long tier: budget 150-200, can tolerate higher threshold
+        # We detect tier from scenario budget
+        budget = scenario.budget
+        if budget <= 15:
+            # Short tier: original conservative settings
+            topo_threshold = 0.85
+            topo_steps = 2
+        elif budget <= 100:
+            # Mid tier: moderate settings
+            topo_threshold = 0.90
+            topo_steps = 3
+        else:
+            # Long tier: permissive settings
+            topo_threshold = 0.95
+            topo_steps = 5
+
         engine = CaduceanEngine(
             CaduceanConfig(
                 winding_l=first.winding_l,
                 winding_m=first.winding_m,
-                topo_drift_threshold=0.95,  # was 0.85; allow |Q| up to 0.95
-                topo_drift_steps=5,  # was 2; require sustained drift
+                topo_drift_threshold=topo_threshold,
+                topo_drift_steps=topo_steps,
             )
         )
         baseline = engine.config.eml_baseline
