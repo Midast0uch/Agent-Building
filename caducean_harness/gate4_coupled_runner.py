@@ -332,6 +332,7 @@ def run_coupled_trial(
     scenario: Scenario,
     seed: int,
     disable_safety_net: bool = False,
+    adaptive_safety_net: bool = False,
 ) -> dict[str, Any]:
     """Run one coupled trial and return the trial record.
 
@@ -781,6 +782,11 @@ def main() -> int:
         action="store_true",
         help="Disable safety net by setting topo_drift_threshold=1.0.",
     )
+    parser.add_argument(
+        "--adaptive-safety-net",
+        action="store_true",
+        help="Enable adaptive safety net (C4 limit cycle detector).",
+    )
     args = parser.parse_args()
 
     # Build the coupled config from the preset
@@ -795,7 +801,11 @@ def main() -> int:
 
     # Run
     result = run_coupled_trial(
-        cfg, scenario, args.seed, disable_safety_net=args.disable_safety_net
+        cfg,
+        scenario,
+        args.seed,
+        disable_safety_net=args.disable_safety_net,
+        adaptive_safety_net=args.adaptive_safety_net,
     )
 
     # Output

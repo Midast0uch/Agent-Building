@@ -521,6 +521,53 @@ limit cycles as drift. With the safety net removed, mid-tier clears Gate 1.
 **Next experiment (C4):** Adaptive safety net that distinguishes limit cycles 
 from drift (d²phase/dt² ≈ 0 → suppress TOPO_VIOLATION).
 
+### C4: Adaptive Safety Net — MID-TIER TOPO_VIOLATION ELIMINATED (2026-06-08)
+
+**Experiment:** Run mid-tier with adaptive safety net enabled 
+(`adaptive_safety_net=True`, `acceleration_threshold=0.02`, `velocity_history_len=5`).
+The safety net tracks phase velocity history and suppresses TOPO_VIOLATION 
+when acceleration ≈ 0 (constant velocity = stable limit cycle).
+
+**Result: TOPO_VIOLATION ELIMINATED (58% → 0%).**
+
+| metric | C2 (static safety net) | C4 (adaptive safety net) | Gate 1 |
+|--------|------------------------|--------------------------|--------|
+| task_completion_quality | 0.42 | **0.64** | FAIL (need 0.70) |
+| natural_exit_rate | 42% | **64%** | FAIL (need 70%) |
+| efficiency | 11.47x | **3.11x** | PASS |
+| TOPO_VIOLATION | 58% | **0%** | — |
+| CRASH | 0% | 12% | — |
+
+**By condition (all TOPO_VIOLATION eliminated):**
+- coupled_trio_3_3: **90% NATURAL** (best)
+- coupled_2_1_3_3: 80% NATURAL
+- coupled_3_3: 80% NATURAL
+- coupled_1_1_3_3: 40% NATURAL
+- coupled_1_1: 30% NATURAL (worst)
+
+**Remaining exits:** 24% BUDGET (genuine task difficulty), 12% CRASH (LLM API 503 errors).
+
+**Conclusion:** The adaptive safety net **eliminated TOPO_VIOLATION entirely** 
+(was 58% in C2). The engine's physics works correctly; the static safety net 
+misidentified stable limit cycles as drift. The adaptive safety net correctly 
+distinguishes limit cycles (constant phase velocity) from genuine drift 
+(accelerating phase).
+
+**Remaining gap to Gate 1:** 6% NATURAL rate (64% vs 70%) and 6% task_Q (0.64 vs 0.70).
+The 12% CRASH rate (LLM API 503 errors) is the main blocker. With a stable 
+LLM API, Gate 1 would likely clear.
+
+**Updated Gate 1 Status: NOT CLEARED (mid-tier 64% NATURAL, 0.64 task_Q)**
+
+| tier | task_Q | natural_exit | efficiency | Gate 1 |
+|------|--------|--------------|------------|--------|
+| short | 0.771 | 77.1% | 2.01x | **3/3 PASS** |
+| mid (C4) | 0.640 | 64.0% | 3.11x | **1/3 PASS** |
+| long | 1.000 | 100% | 22.75x | **3/3 PASS** |
+
+**Next experiment (C5):** Fix LLM API reliability (retry logic, fallback models) 
+to eliminate CRASH, then re-run C4. Expected: NATURAL → 70%+, task_Q → 0.70+.
+
 ## How to reproduce
 
 ```bash

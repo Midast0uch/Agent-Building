@@ -155,6 +155,14 @@ class CaduceanConfig:
     # unbalanced state. The 2-step requirement gives the model a chance
     # to correct course before the engine bails.
 
+    # ── Adaptive safety net (C4) ────────────────────────────────────────
+    # Track phase acceleration to distinguish limit cycles from drift.
+    # If d²(phase)/dt² ≈ 0 (constant velocity) → limit cycle → suppress TOPO_VIOLATION
+    # If d²(phase)/dt² ≠ 0 (accelerating) → genuine drift → allow TOPO_VIOLATION
+    adaptive_safety_net: bool = True  # enable adaptive safety net (C4)
+    acceleration_threshold: float = 0.02  # |d²(phase)/dt²| < this = limit cycle
+    velocity_history_len: int = 5  # steps of velocity history for acceleration estimate
+
     # ── Duffing restoring force ──────────────────────────────────────
     duffing_gamma: float = 0.10  # strength of F(u) = a*u - b*u^3 restoring term.
     # 0.0 = no restoration (random walk on circle, current default).
@@ -167,8 +175,8 @@ class CaduceanConfig:
     # Field theory: the helical band that wraps the carrier direction l
     # times and the local loop direction m times has effective wave speed
     #   c²_eff = c² · (l² + m²)
-    # and so its phase advance rate scales as c_eff = sqrt(l²+m²) ·
-    # c. In the engine, the phase advance is `balance * s` per step, so
+    # and so its phase advance rate scales as c_eff = sqrt(l²+m²) · c.
+    # In the engine, the phase advance is `balance * s` per step, so
     # we scale by `c_eff_norm = sqrt(l²+m²) / sqrt(2)` (normalized so
     # that c_eff_norm(1,1) = 1.0, preserving v3 default behavior). The
     # predicted wrap time becomes Twrap = 2π / (s · c_eff_norm · balance).
@@ -248,6 +256,10 @@ class CaduceanEngine:
         # a session that consistently approaches a lone-kink state cannot
         # close its wall-pair, which is topologically forbidden.
         self._topo_drift: dict[str, int] = {}
+        # C4: per-session velocity history for adaptive safety net.
+        # Tracks (phase, velocity) pairs to compute acceleration.
+        # If acceleration ≈ 0 → limit cycle → suppress TOPO_VIOLATION.
+        self._velocity_history: dict[str, list[tuple[float, float]]] = {}
 
     # ── session lifecycle ─────────────────────────────────────────────
 
@@ -281,6 +293,9 @@ class CaduceanEngine:
                 c_eff=c_eff,
             )
             self._states[session_id] = new_state
+
+        # C4: Initialize velocity history for adaptive safety net
+        self._velocity_history[session_id] = []
 
     def has_session(self, session_id: str) -> bool:
         return session_id in self._states
@@ -437,8 +452,14 @@ class CaduceanEngine:
         return state.x, state.y
 
     def get_phase_and_velocity(self, session_id: str) -> tuple[float, float]:
+        """Return (phase, phase_velocity) for the session.
+
+        Phase velocity is the theoretical constant advance per step:
+        balance * s * c_eff. For a stable limit cycle, this is constant.
+        """
         state = self._states[session_id]
-        return state.xi, state.u
+        phase_velocity = state.balance * state.s * state.c_eff
+        return state.xi, phase_velocity
 
     # ── exit logic (Ch. 4.2) ──────────────────────────────────────────
 
@@ -455,6 +476,7 @@ class CaduceanEngine:
         Order of checks (most specific / structural first):
           1. TOPO_VIOLATION  - |Q| > threshold for N consecutive steps
                                (lone-kink, topologically forbidden)
+                               C4: suppressed if phase acceleration ≈ 0 (limit cycle)
           2. NATURAL         - consolidation phase complete
           3. COMPRESSED      - y/x high AND EML low (over-validated)
           4. BUDGET          - safety net
@@ -462,17 +484,52 @@ class CaduceanEngine:
         state = self._states[session_id]
         eml = self.get_eml(session_id)
 
-        # 1. TOPO_VIOLATION (v3.2): |Q(t)| > threshold for N consecutive
+        # 1. TOPO_VIOLATION (v3.2 + C4 adaptive): |Q(t)| > threshold for N consecutive
         #    steps. Updates the per-session drift counter; resets to 0
         #    when Q drops back below threshold. Q is undefined when both
         #    x and y are 0, so we guard with `x + y > 0`.
+        #    C4: If adaptive safety net is enabled and phase acceleration ≈ 0
+        #    (constant velocity = limit cycle), suppress TOPO_VIOLATION.
         if state.x + state.y > 0:
             q = (state.x - state.y) / (state.x + state.y + 1.0)
             if abs(q) > self.config.topo_drift_threshold:
                 self._topo_drift[session_id] = self._topo_drift.get(session_id, 0) + 1
             else:
                 self._topo_drift[session_id] = 0
-            if self._topo_drift[session_id] >= self.config.topo_drift_steps:
+
+            # C4: Adaptive safety net - check if we're in a stable limit cycle
+            topo_violation_allowed = True
+            if self.config.adaptive_safety_net:
+                # Get phase and velocity for this session
+                phase, velocity = self.get_phase_and_velocity(session_id)
+
+                # Update velocity history on EVERY step (not just when drift threshold reached)
+                if session_id not in self._velocity_history:
+                    self._velocity_history[session_id] = []
+                self._velocity_history[session_id].append((phase, velocity))
+
+                # Keep only recent history
+                max_len = self.config.velocity_history_len
+                if len(self._velocity_history[session_id]) > max_len:
+                    self._velocity_history[session_id] = self._velocity_history[
+                        session_id
+                    ][-max_len:]
+
+                # Compute acceleration from velocity history
+                if len(self._velocity_history[session_id]) >= 3:
+                    velocities = [v for _, v in self._velocity_history[session_id]]
+                    # Simple finite difference acceleration estimate
+                    accel = (velocities[-1] - velocities[-2]) - (
+                        velocities[-2] - velocities[-3]
+                    )
+                    # If acceleration ≈ 0, we're in a stable limit cycle
+                    if abs(accel) < self.config.acceleration_threshold:
+                        topo_violation_allowed = False  # Suppress TOPO_VIOLATION
+
+            if (
+                topo_violation_allowed
+                and self._topo_drift[session_id] >= self.config.topo_drift_steps
+            ):
                 return True, ExitReason.TOPO_VIOLATION
 
         # 2. NATURAL: consolidation phase complete

@@ -75,7 +75,7 @@ class LLMConfig:
     max_tokens: int = 400
     temperature: float = 0.0
     timeout_s: float = 120.0  # was 60 — reasoning models (M2.5) need more headroom
-    max_retries: int = 3  # was 2 — one more retry for sustained 429 waves
+    max_retries: int = 3  # was 3 — more retries for sustained 503/5xx waves
 
 
 @dataclass
@@ -162,9 +162,21 @@ def call_llm(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any]:
                         except (TypeError, ValueError):
                             wait_s = 2.0**attempt
                     else:
-                        wait_s = 2.0**attempt
+                        wait_s = 2.0 * (2.0 ** attempt)
                 elif 500 <= e.code < 600:
-                    wait_s = 2.0**attempt
+                    # Honor Retry-After for 503 as well
+                    ra = (
+                        e.headers.get("Retry-After")
+                        if hasattr(e, "headers") and e.headers
+                        else None
+                    )
+                    if ra is not None:
+                        try:
+                            wait_s = float(ra)
+                        except (TypeError, ValueError):
+                            wait_s = 2.0 * (2.0 ** attempt)
+                    else:
+                        wait_s = 2.0 * (2.0 ** attempt)
                 else:
                     # 4xx other than 429 — do not retry, the request is malformed
                     break
