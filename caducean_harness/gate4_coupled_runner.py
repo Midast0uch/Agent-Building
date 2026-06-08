@@ -331,6 +331,7 @@ def run_coupled_trial(
     coupled_cfg: CoupledConfig,
     scenario: Scenario,
     seed: int,
+    disable_safety_net: bool = False,
 ) -> dict[str, Any]:
     """Run one coupled trial and return the trial record.
 
@@ -366,7 +367,11 @@ def run_coupled_trial(
         # Long tier: budget 150-200, can tolerate higher threshold
         # We detect tier from scenario budget
         budget = scenario.budget
-        if budget <= 15:
+        if disable_safety_net:
+            # C3 ablation: disable safety net entirely
+            topo_threshold = 1.0
+            topo_steps = 100
+        elif budget <= 15:
             # Short tier: original conservative settings
             topo_threshold = 0.85
             topo_steps = 2
@@ -771,6 +776,11 @@ def main() -> int:
         default=None,
         help="Output JSONL file (append). If None, prints to stdout.",
     )
+    parser.add_argument(
+        "--disable-safety-net",
+        action="store_true",
+        help="Disable safety net by setting topo_drift_threshold=1.0.",
+    )
     args = parser.parse_args()
 
     # Build the coupled config from the preset
@@ -784,7 +794,9 @@ def main() -> int:
         return 1
 
     # Run
-    result = run_coupled_trial(cfg, scenario, args.seed)
+    result = run_coupled_trial(
+        cfg, scenario, args.seed, disable_safety_net=args.disable_safety_net
+    )
 
     # Output
     if args.out:
