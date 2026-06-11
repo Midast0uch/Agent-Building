@@ -88,7 +88,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from env_loader import load_env
-from llm_taskkernel import LLMConfig, call_llm, make_step_fn, parse_response
+from llm_taskkernel import (
+    LLMConfig,
+    call_llm,
+    make_step_fn,
+    parse_response,
+    make_step_fn_auto,
+)
 
 # Load .env immediately so subprocesses (or future edits) see it
 load_env()
@@ -699,11 +705,17 @@ def run_trial(
     def get_signal() -> Any | None:
         return signal_holder[0]
 
-    step_fn = make_step_fn(
+    # v3.4: per-condition step_fn mode. Default is "tags" (v3.0 behavior).
+    # Set "step_fn_mode" in the condition dict to switch to function_calling.
+    # This is the SINGLE dispatch point for the A/B test: same model, same
+    # scenario, same seed — only the parsing path differs.
+    step_fn_mode = condition.get("step_fn_mode", "tags")
+    step_fn = make_step_fn_auto(
         scenario.task,
         cfg,
         use_engine=use_engine,
         get_signal=get_signal,
+        mode=step_fn_mode,
     )
 
     obs: dict[str, Any] = {

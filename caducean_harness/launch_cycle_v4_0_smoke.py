@@ -73,27 +73,31 @@ SMOKE_SCENARIOS = [
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
-cmd = [
-    sys.executable,
-    "cycle_runner.py",
-    "--seeds",
-    "2",
-    "--batch-size",
-    "2",
-    "--cooldown-s",
-    "30",
-    "--out",
-    str(RESULTS_PATH),
-    "--log",
-    str(LOG_PATH),
-    # Filter to smoke conditions and scenarios
-    # Note: cycle_runner only takes ONE --condition flag, so we
-    # do this by limiting scenarios and post-filtering the queue.
-    # For now: limit to scenarios only and use --condition to
-    # pick a starting point. The cycle_runner will run all
-    # conditions for those scenarios, so we post-filter the
-    # output JSONL.
-]
+cmd = (
+    [
+        sys.executable,
+        "cycle_runner.py",
+        "--seeds",
+        "2",
+        "--batch-size",
+        "2",
+        "--cooldown-s",
+        "30",
+        "--out",
+        str(RESULTS_PATH),
+        "--log",
+        str(LOG_PATH),
+        # v4.0 smoke: 3 (l, m) cells x 4 mid-tier scenarios = 24 trials
+        # (was 84 with no filter; the multi-value flags were added in
+        # commit b916400 to support this)
+        "--conditions",
+    ]
+    + SMOKE_CONDITIONS
+    + [
+        "--scenarios",
+    ]
+    + SMOKE_SCENARIOS
+)
 
 # Run the smoke in foreground using bash tool's long timeout.
 # The cycle_runner handles the inner batching.

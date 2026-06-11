@@ -76,6 +76,8 @@ def cmd_json_stdin(store: CoordinateStore, data: dict) -> None:
             url_refs=data.get("url_refs", []),
             project_id=data.get("project_id"),
             is_permanent=data.get("permanent", False),
+            thread_id=data.get("thread_id"),
+            session_id=data.get("session_id"),
         )
         ptype = data.get("pin_type", "note")
         print(f"PiN CREATED: {pin_id}  [{ptype}]")
@@ -121,6 +123,8 @@ def cmd_add(store: CoordinateStore, args) -> None:
         url_refs=args.url_refs or [],
         project_id=args.project or None,
         is_permanent=args.permanent,
+        thread_id=getattr(args, 'thread_id', None),
+        session_id=getattr(args, 'session_id', None),
     )
     ptype = args.pin_type or "note"
     print(f"PiN CREATED: {pin_id}  [{ptype}]")
@@ -807,6 +811,18 @@ def main():
     )
     parser.add_argument(
         "--no-permanent", action="store_true", help="Remove permanent flag from a PiN"
+    )
+    parser.add_argument(
+        "--thread-id", metavar="THREAD_ID", help="Thread ID for chain continuity"
+    )
+    parser.add_argument(
+        "--session-id", metavar="SESSION_ID", help="Session ID for chain continuity"
+    )
+    parser.add_argument(
+        "--content-format",
+        choices=CONTENT_FORMATS,
+        default="brief",
+        help="Content format: brief (one-liner, default) or rich (structured markdown)",
     )
     parser.add_argument(
         "--content-format",

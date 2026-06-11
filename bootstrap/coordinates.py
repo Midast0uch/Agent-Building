@@ -30,6 +30,7 @@ _LOCAL_DB = os.path.join(
     os.path.dirname(__file__), "..", "data", "databases", "coordinates.db.local"
 )
 
+
 def _resolve_coordinates_db():
     """Resolve the active coordinates database path. Platform-agnostic.
 
@@ -44,6 +45,7 @@ def _resolve_coordinates_db():
     # 1. Try default path (handles WSL junctions gracefully)
     try:
         import sqlite3
+
         if os.path.exists(_db_path):
             conn = sqlite3.connect(_db_path, timeout=5)
             conn.close()
@@ -61,8 +63,9 @@ def _resolve_coordinates_db():
     project_root = cwd
     current = cwd
     for _ in range(10):
-        if os.path.isfile(os.path.join(current, "AGENT.md")) or \
-           os.path.isdir(os.path.join(current, "bootstrap")):
+        if os.path.isfile(os.path.join(current, "AGENT.md")) or os.path.isdir(
+            os.path.join(current, "bootstrap")
+        ):
             project_root = current
             break
         parent = os.path.dirname(current)
@@ -71,8 +74,9 @@ def _resolve_coordinates_db():
         current = parent
     else:
         for candidate in [os.path.join(home, "AGENT"), os.path.join(home, "agent")]:
-            if os.path.isfile(os.path.join(candidate, "AGENT.md")) or \
-               os.path.isdir(os.path.join(candidate, "bootstrap")):
+            if os.path.isfile(os.path.join(candidate, "AGENT.md")) or os.path.isdir(
+                os.path.join(candidate, "bootstrap")
+            ):
                 project_root = candidate
                 break
 
@@ -101,6 +105,7 @@ def _resolve_coordinates_db():
     conn.commit()
     conn.close()
     return db_path
+
 
 COORDINATES_DB = _resolve_coordinates_db()
 
@@ -132,26 +137,26 @@ HIGH_POTENTIAL_FAILURE_THRESHOLD = 0.50
 # Decay rates per coordinate space (fraction lost per day without reinforcement)
 # Matches the Mycelium spec v1.6 — schema is transfer-compatible with data/memory.db
 NODE_DECAY_RATES = {
-    "domain": 0.005,  # stable — expertise grows over months
+    "topology": 0.005,  # stable — file relationships grow over months
     "conduct": 0.008,  # working habits evolve
     "style": 0.005,  # communication preferences are stable
-    "chrono": 0.005,  # active hours are stable lifestyle patterns
+    "landmark": 0.010,  # verified files — moderate decay
     "context": 0.025,  # fastest — stale project context misleads
-    "capability": 0.002,  # nearly static — hardware doesn't change
     "toolpath": 0.020,  # 4× faster than profile — habits shift quickly
+    "memory": 0.020,  # temporal chain — session memory fades
 }
 
-# All 7 coordinate spaces (matches Mycelium spec v1.6)
+# All 7 coordinate spaces (Phase 6 — topology/memory/landmark)
 # Schema is intentionally transfer-compatible: when the Tauri build is complete,
 # bootstrap/coordinates.db moves to data/memory.db — no migration needed.
 BOOTSTRAP_SPACES = [
-    "domain",  # Space 1: intellectual expertise in architecture
+    "topology",  # Space 1: file relationships and structure (was: domain)
     "conduct",  # Space 2: how the agent works (autonomy, style, depth)
     "style",  # Space 3: communication preference (verbosity, directness)
-    "chrono",  # Space 4: temporal activity patterns (session timing)
+    "landmark",  # Space 4: verified files and permanent landmarks (was: chrono)
     "context",  # Space 5: active project and environment
-    "capability",  # Space 6: hardware reality (GPU, RAM, OS, tools)
-    "toolpath",  # Space 7: behavioral tool habits (freq, success_rate)
+    "toolpath",  # Space 6: behavioral tool habits (freq, success_rate)
+    "memory",  # Space 7: temporal chain and session history (was: capability)
 ]
 
 
@@ -616,6 +621,8 @@ class CoordinateStore:
                 "CREATE TABLE IF NOT EXISTS leaf_types (name TEXT PRIMARY KEY, required_fields TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, usage_count INTEGER DEFAULT 0, success_rate REAL DEFAULT 0.0, created_at REAL NOT NULL, evolved_from TEXT)",
                 "CREATE INDEX IF NOT EXISTS idx_leaf_types_category ON leaf_types(category)",
                 "CREATE INDEX IF NOT EXISTS idx_leaf_types_success ON leaf_types(success_rate DESC)",
+                # Phase5 compatibility: content column for MCP server chain entries
+                "ALTER TABLE memory_chain ADD COLUMN content TEXT DEFAULT NULL",
             ]
 
             if is_initialized:
@@ -624,6 +631,29 @@ class CoordinateStore:
                         conn.execute(stmt)
                     except Exception:
                         pass  # column/index already exists
+                # Backfill: ensure insight is never NULL when content exists
+                conn.execute(
+                    "UPDATE memory_chain SET insight = content "
+                    "WHERE insight IS NULL AND content IS NOT NULL"
+                )
+                # Triggers: auto-populate insight from content on direct table writes
+                conn.executescript("""
+                    CREATE TRIGGER IF NOT EXISTS trg_memchain_insight_insert
+                    AFTER INSERT ON memory_chain
+                    FOR EACH ROW
+                    WHEN NEW.insight IS NULL AND NEW.content IS NOT NULL
+                    BEGIN
+                        UPDATE memory_chain SET insight = NEW.content WHERE entry_id = NEW.entry_id;
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_memchain_insight_update
+                    AFTER UPDATE ON memory_chain
+                    FOR EACH ROW
+                    WHEN NEW.insight IS NULL AND NEW.content IS NOT NULL
+                    BEGIN
+                        UPDATE memory_chain SET insight = NEW.content WHERE entry_id = NEW.entry_id;
+                    END;
+                """)
                 # Try switching journal mode if needed, but don't block on lock contention
                 try:
                     current = conn.execute("PRAGMA journal_mode").fetchone()[0].lower()
@@ -643,8 +673,37 @@ class CoordinateStore:
                     conn.execute(stmt)
                 except Exception:
                     pass  # column already exists
+            # Triggers: auto-populate insight from content on direct table writes
+            conn.executescript("""
+                CREATE TRIGGER IF NOT EXISTS trg_memchain_insight_insert
+                AFTER INSERT ON memory_chain
+                FOR EACH ROW
+                WHEN NEW.insight IS NULL AND NEW.content IS NOT NULL
+                BEGIN
+                    UPDATE memory_chain SET insight = NEW.content WHERE entry_id = NEW.entry_id;
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS trg_memchain_insight_update
+                AFTER UPDATE ON memory_chain
+                FOR EACH ROW
+                WHEN NEW.insight IS NULL AND NEW.content IS NOT NULL
+                BEGIN
+                    UPDATE memory_chain SET insight = NEW.content WHERE entry_id = NEW.entry_id;
+                END;
+            """)
             # Auto-create instance identity on first init
             self._ensure_instance_identity(conn)
+            # Phase 6 space migration for existing DBs
+            SPACE_MIGRATION = {
+                "domain": "topology",
+                "chrono": "memory",
+                "capability": "landmark",
+            }
+            for old_space, new_space in SPACE_MIGRATION.items():
+                conn.execute(
+                    "UPDATE coordinate_path SET space = ? WHERE space = ?",
+                    (new_space, old_space),
+                )
             # Seed all 7 coordinate spaces if not present
             for space in BOOTSTRAP_SPACES:
                 conn.execute(
@@ -790,6 +849,17 @@ class CoordinateStore:
                     1 if is_permanent else 0,
                 ),
             )
+        # Record in memory chain for thread/session continuity
+        if thread_id:
+            try:
+                self.chain_append(
+                    thread_id=thread_id,
+                    result="pin_created",
+                    insight=f"pin:{pin_id} {title}"[:200],
+                    session_id=session_id,
+                )
+            except Exception:
+                pass
         return pin_id
 
     def get_pins(
@@ -857,7 +927,7 @@ class CoordinateStore:
         safe_query = query.replace("%", "\\%").replace("_", "\\_")
 
         # ── Stages 1-3: Gather coordinate context ──
-        context_files = set()   # File paths from coordinate data
+        context_files = set()  # File paths from coordinate data
         context_topics = set()  # Topic keywords from chain insights
 
         # Stage 1: Recent activity — files from recent code_events
@@ -904,7 +974,11 @@ class CoordinateStore:
         # ── Stage 4: Enhanced broad search using gathered context ──
         # Build LIKE terms from: original query + context files + context topics
         # This is a single query, not N+1 — all context enriches one search.
-        search_terms = [safe_query]
+        # Tokenize query into words for independent matching
+        # "session gate fix" → ["session gate fix", "session", "gate", "fix"]
+        # Full query keeps highest priority; words catch partial/formatted variants
+        words = [w for w in safe_query.split() if len(w) > 1]
+        search_terms = [safe_query] + words
         for fp in list(context_files)[:5]:  # Top 5 recent files
             # Use just the filename (not full path) as a search term
             basename = fp.rsplit("/", 1)[-1] if "/" in fp else fp
@@ -920,15 +994,16 @@ class CoordinateStore:
         params = []
         for term in search_terms:
             like = f"%{term}%"
-            conditions.append("(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR file_refs LIKE ? ESCAPE '\\')")
+            conditions.append(
+                "(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR file_refs LIKE ? ESCAPE '\\')"
+            )
             params.extend([like, like, like, like])
 
         where_clause = " OR ".join(conditions)
-        params.append(limit)  # For the LIMIT clause
 
         with self._conn() as conn:
             rows = conn.execute(
-                f"SELECT * FROM pins WHERE {where_clause} ORDER BY updated_at DESC LIMIT ?",
+                f"SELECT * FROM pins WHERE {where_clause} ORDER BY updated_at DESC",
                 params,
             ).fetchall()
 
@@ -986,6 +1061,20 @@ class CoordinateStore:
         if any(q in fr.lower() for fr in file_refs):
             score += 15
 
+        # Word-level match for multi-word queries
+        # "session gate fix" → individual words catch "session-gate" tag, "Fix" in title
+        query_words = [w.lower() for w in query.split() if len(w) > 1]
+        if len(query_words) > 1:
+            title_matches = sum(1 for w in query_words if w in title)
+            if title_matches:
+                score += 25 * (title_matches / len(query_words))
+            content_matches = sum(1 for w in query_words if w in content)
+            if content_matches:
+                score += 15 * (content_matches / len(query_words))
+            tag_matches = sum(1 for w in query_words if any(w in t for t in tags))
+            if tag_matches:
+                score += 10 * (tag_matches / len(query_words))
+
         # Context file overlap (coordinate relevance)
         for ref in file_refs:
             if ref in context_files:
@@ -994,7 +1083,9 @@ class CoordinateStore:
 
         return score
 
-    def search_pins_by_thread(self, thread_id: str, query: str = "", limit: int = 20, validate: bool = True) -> list:
+    def search_pins_by_thread(
+        self, thread_id: str, query: str = "", limit: int = 20, validate: bool = True
+    ) -> list:
         """Search PiNs filtered by thread_id.
 
         If query is empty, returns all pins for that thread ordered by updated_at DESC.
@@ -1027,7 +1118,9 @@ class CoordinateStore:
             self._validate_pin_refs_batch(result)
         return result
 
-    def search_pins_by_session(self, session_id: str, query: str = "", limit: int = 20, validate: bool = True) -> list:
+    def search_pins_by_session(
+        self, session_id: str, query: str = "", limit: int = 20, validate: bool = True
+    ) -> list:
         """Search PiNs filtered by session_id.
 
         If query is empty, returns all pins for that session ordered by updated_at DESC.
@@ -1060,7 +1153,9 @@ class CoordinateStore:
             self._validate_pin_refs_batch(result)
         return result
 
-    def get_thread_pins(self, thread_id: str, limit: int = 50, validate: bool = True) -> list:
+    def get_thread_pins(
+        self, thread_id: str, limit: int = 50, validate: bool = True
+    ) -> list:
         """Get all pins linked to a thread, plus pins for files mentioned in chain entries.
 
         Returns pins ordered by updated_at DESC.
@@ -1118,13 +1213,17 @@ class CoordinateStore:
             self._validate_pin_refs_batch(result)
         return result
 
-    def get_session_pins(self, session_id: str, limit: int = 50, validate: bool = True) -> list:
+    def get_session_pins(
+        self, session_id: str, limit: int = 50, validate: bool = True
+    ) -> list:
         """Get all pins linked to a session, plus pins for files from code_events in that session.
 
         Returns pins ordered by updated_at DESC.
         """
         # Direct session pins
-        direct_pins = self.search_pins_by_session(session_id, limit=limit, validate=False)
+        direct_pins = self.search_pins_by_session(
+            session_id, limit=limit, validate=False
+        )
         direct_ids = {p["pin_id"] for p in direct_pins}
 
         # Extract file paths from code_events for this session
@@ -1312,7 +1411,9 @@ class CoordinateStore:
     def get_pin(self, pin_id: str) -> dict | None:
         """Fetch a single PiN by ID with full content. Returns None if not found."""
         with self._conn() as conn:
-            row = conn.execute("SELECT * FROM pins WHERE pin_id = ?", (pin_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM pins WHERE pin_id = ?", (pin_id,)
+            ).fetchone()
             if not row:
                 return None
             d = dict(row)
@@ -1449,8 +1550,14 @@ class CoordinateStore:
 
         if matched_root:
             # Strip project root → relative path
-            rel_path = normalized[len(matched_root) + 1:] if normalized.startswith(matched_root + "/") else ""
-        elif not normalized.startswith("/") and not (len(normalized) > 1 and normalized[1] == ":"):
+            rel_path = (
+                normalized[len(matched_root) + 1 :]
+                if normalized.startswith(matched_root + "/")
+                else ""
+            )
+        elif not normalized.startswith("/") and not (
+            len(normalized) > 1 and normalized[1] == ":"
+        ):
             # Relative path with no project match — allow as-is (already in project context)
             rel_path = normalized
         else:
@@ -1551,7 +1658,9 @@ class CoordinateStore:
             if label not in seen:
                 seen.add(label)
                 display = node["path"].split("/")[-1] or node["path"]
-                lines.append(f'    {label}["{display} ({node.get("pin_count",0)} pins)"];')
+                lines.append(
+                    f'    {label}["{display} ({node.get("pin_count", 0)} pins)"];'
+                )
             if parent_label:
                 lines.append(f"    {parent_label} --> {label};")
             for child in node.get("children", []):
@@ -2323,8 +2432,11 @@ class CoordinateStore:
             # Compute topology classification from updated metrics
             # Must be done after confidence/z updates are known
             topo = self._classify_from_metrics(
-                new_confidence, new_z, existing.get("activation_count", 0) + 1,
-                file_path, conn
+                new_confidence,
+                new_z,
+                existing.get("activation_count", 0) + 1,
+                file_path,
+                conn,
             )
             updates = [
                 "edit_count = edit_count + 1",
@@ -2733,8 +2845,10 @@ class CoordinateStore:
         # 1. Failures on this file (recent sessions only)
         file_events = self.get_file_history(file_path, limit=20)
         for event in file_events:
-            if (event.get("outcome") == "fail" and
-                event.get("session_number", 0) >= session_cutoff):
+            if (
+                event.get("outcome") == "fail"
+                and event.get("session_number", 0) >= session_cutoff
+            ):
                 failures.append(event)
 
         # 2. Failures on co-edited neighbor files (pheromone-connected)
@@ -2944,10 +3058,10 @@ class CoordinateStore:
         self, source_tool: str, target_tool: str, success: bool, task_id: str = ""
     ) -> str:
         """Upsert a tool_sequence edge between two tool names with pheromone compounding.
-        
+
         On success: compound weight up (reward proven sequences).
         On failure: decay weight down (penalize unproductive sequences).
-        
+
         Edge ID format: 'ts_{source_tool}_{target_tool}' — tool-sequence edges
         are global across tasks (navigate→read_file is universally useful).
         Returns the edge_id.
@@ -2955,7 +3069,7 @@ class CoordinateStore:
         edge_id = f"ts_{source_tool}__{target_tool}"
         now = time.time()
         factor = EDGE_SUCCESS_FACTOR if success else EDGE_FAILURE_FACTOR
-        
+
         with self._conn() as conn:
             conn.execute(
                 """INSERT INTO graph_edges (
@@ -2969,9 +3083,22 @@ class CoordinateStore:
                     END,
                     compound_count = compound_count + 1,
                     last_scored = ?""",
-                (edge_id, "tool", source_tool, "tool", target_tool,
-                 "tool_sequence", 1.0, 0.02, now, now,
-                 factor, factor, factor, now),
+                (
+                    edge_id,
+                    "tool",
+                    source_tool,
+                    "tool",
+                    target_tool,
+                    "tool_sequence",
+                    1.0,
+                    0.02,
+                    now,
+                    now,
+                    factor,
+                    factor,
+                    factor,
+                    now,
+                ),
             )
         return edge_id
 
@@ -3252,8 +3379,13 @@ class CoordinateStore:
                 ).fetchall()
         return [dict(r) for r in rows]
 
-    def grep_files(self, pattern: str, include_filter: str = "*",
-                   directory: str = None, limit: int = 100) -> List[Dict]:
+    def grep_files(
+        self,
+        pattern: str,
+        include_filter: str = "*",
+        directory: str = None,
+        limit: int = 100,
+    ) -> List[Dict]:
         """Run grep with topology enrichment from file_nodes.
 
         Cross-references grep results with the file_nodes table to annotate
@@ -3261,17 +3393,25 @@ class CoordinateStore:
         Falls back to raw grep output if the DB has no file_nodes yet.
         """
         import subprocess, fnmatch
+
         search_dir = directory or os.getcwd()
         try:
             if os.name == "nt":
                 proc = subprocess.run(
                     f'findstr /s /i /n /c:"{pattern}" "{search_dir}\\\\{include_filter}"',
-                    shell=True, capture_output=True, text=True, timeout=30)
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
                 raw = proc.stdout.strip()
             else:
                 proc = subprocess.run(
                     ["grep", "-rn", "-e", pattern, search_dir],
-                    capture_output=True, text=True, timeout=30)
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
                 raw = proc.stdout.strip()
         except (subprocess.TimeoutExpired, Exception):
             raw = ""
@@ -3289,16 +3429,19 @@ class CoordinateStore:
             if fp and fp not in seen_files:
                 seen_files[fp] = self.get_file_node(fp)
             fnode = seen_files.get(fp, {}) or {}
-            results.append({
-                "file": fp,
-                "text": text[:200],
-                "confidence": fnode.get("confidence", 0),
-                "primitive": fnode.get("purpose", "unknown"),
-            })
+            results.append(
+                {
+                    "file": fp,
+                    "text": text[:200],
+                    "confidence": fnode.get("confidence", 0),
+                    "primitive": fnode.get("purpose", "unknown"),
+                }
+            )
         return results
 
-    def glob_files(self, pattern: str, directory: str = None,
-                   limit: int = 50) -> List[Dict]:
+    def glob_files(
+        self, pattern: str, directory: str = None, limit: int = 50
+    ) -> List[Dict]:
         """Glob files with topology enrichment from file_nodes.
 
         Cross-references glob matches with file_nodes to return file list
@@ -3306,17 +3449,20 @@ class CoordinateStore:
         appear at the bottom with confidence=0.
         """
         import glob as _glob
+
         search_dir = directory or os.getcwd()
         matches = _glob.glob(os.path.join(search_dir, pattern), recursive=True)
 
         results = []
         for fp in matches[:limit]:
             fnode = self.get_file_node(fp) or {}
-            results.append({
-                "file": fp,
-                "confidence": round(fnode.get("confidence", 0), 3),
-                "primitive": fnode.get("purpose", "unknown"),
-            })
+            results.append(
+                {
+                    "file": fp,
+                    "confidence": round(fnode.get("confidence", 0), 3),
+                    "primitive": fnode.get("purpose", "unknown"),
+                }
+            )
         results.sort(key=lambda x: x["confidence"], reverse=True)
         return results
 
@@ -3515,7 +3661,7 @@ class CoordinateStore:
                         json.dumps(coords_to or []),
                         nbl_outcome,
                         result,
-                        (insight or "")[:200],
+                        (insight or result or "")[:200],
                         landmark_id,
                         overlap,
                         now,
@@ -3599,6 +3745,9 @@ class CoordinateStore:
                         d[field] = json.loads(d[field] or "[]")
                     except Exception:
                         d[field] = []
+                # Phase5 compatibility: insight was replaced by content, fall back
+                if not d.get("insight") and d.get("content"):
+                    d["insight"] = d["content"]
                 result.append(d)
             return result
         except Exception:
@@ -3679,7 +3828,13 @@ class CoordinateStore:
 
         Returns dict with counts for each phase.
         """
-        stats = {"deduplicated": 0, "nav_pruned": 0, "archived": 0, "deleted": 0, "cycles_fixed": 0}
+        stats = {
+            "deduplicated": 0,
+            "nav_pruned": 0,
+            "archived": 0,
+            "deleted": 0,
+            "cycles_fixed": 0,
+        }
         try:
             with self._conn() as conn:
                 now = time.time()
@@ -3714,7 +3869,11 @@ class CoordinateStore:
                 ).fetchall()
                 nav_groups = {}
                 for row in nav_rows:
-                    key = (row["thread_id"], row["session_id"] or "", (row["insight"] or "")[:60])
+                    key = (
+                        row["thread_id"],
+                        row["session_id"] or "",
+                        (row["insight"] or "")[:60],
+                    )
                     nav_groups.setdefault(key, []).append(row)
                 for group_rows in nav_groups.values():
                     if len(group_rows) > 2:
@@ -3740,9 +3899,11 @@ class CoordinateStore:
                             "WHERE thread_id = ? AND distilled = 0",
                             (row["thread_id"],),
                         )
-                    stats["archived"] += conn.execute(
-                        "SELECT changes()"
-                    ).fetchone()[0] if not dry_run else 0
+                    stats["archived"] += (
+                        conn.execute("SELECT changes()").fetchone()[0]
+                        if not dry_run
+                        else 0
+                    )
 
                 # Phase 4: Gentle deletion
                 cutoff_deletion = now - (90 * 86400)
@@ -3751,7 +3912,9 @@ class CoordinateStore:
                         "DELETE FROM memory_chain WHERE distilled = 1 AND created_at < ?",
                         (cutoff_deletion,),
                     )
-                stats["deleted"] = conn.execute("SELECT changes()").fetchone()[0] if not dry_run else 0
+                stats["deleted"] = (
+                    conn.execute("SELECT changes()").fetchone()[0] if not dry_run else 0
+                )
 
                 # Phase 5: Cycle detection
                 all_entries = conn.execute(
@@ -3834,11 +3997,23 @@ class CoordinateStore:
                     error_message, session_id, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    run_id, task_id, task_name, config_name, model,
-                    1 if completed else 0, turns, input_tokens, output_tokens,
-                    reasoning_tokens, navigate_rate, verify_rate,
-                    json.dumps(tool_calls), eml_tree, error_message,
-                    session_id, time.time(),
+                    run_id,
+                    task_id,
+                    task_name,
+                    config_name,
+                    model,
+                    1 if completed else 0,
+                    turns,
+                    input_tokens,
+                    output_tokens,
+                    reasoning_tokens,
+                    navigate_rate,
+                    verify_rate,
+                    json.dumps(tool_calls),
+                    eml_tree,
+                    error_message,
+                    session_id,
+                    time.time(),
                 ),
             )
 
@@ -3905,8 +4080,14 @@ class CoordinateStore:
                    VALUES (?, ?, ?, ?, COALESCE((SELECT usage_count FROM leaf_types WHERE name = ?), 0),
                            COALESCE((SELECT success_rate FROM leaf_types WHERE name = ?), 0.0), ?, ?)""",
                 (
-                    name, json.dumps(required_fields), category, description,
-                    name, name, time.time(), evolved_from,
+                    name,
+                    json.dumps(required_fields),
+                    category,
+                    description,
+                    name,
+                    name,
+                    time.time(),
+                    evolved_from,
                 ),
             )
 
@@ -4230,6 +4411,11 @@ class CoordinateStore:
             "coordinates": coordinates,
             "mycelium_header": mycelium,
             "session_count": session_count,
+            "virgin_db": (session_count == 0 and len(file_nodes) == 0),
+            "phase": "cold_start"
+            if (session_count == 0 and len(file_nodes) == 0)
+            else "operational",
+            "file_node_count": len(file_nodes),
             "active_warnings": active_warnings,
             "all_landmarks": all_landmarks,
         }

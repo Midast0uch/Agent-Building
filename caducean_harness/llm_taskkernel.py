@@ -100,7 +100,9 @@ def _post_json(
         return json.loads(r.read().decode("utf-8"))
 
 
-def call_chutes(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any]:
+def call_chutes(
+    messages: list[dict[str, str]], cfg: LLMConfig, tools: list[dict] | None = None
+) -> dict[str, Any]:
     key = require_env(cfg.api_key_env)
     payload = {
         "model": cfg.model,
@@ -109,6 +111,9 @@ def call_chutes(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any
         "temperature": cfg.temperature,
         "stream": False,
     }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
@@ -131,7 +136,9 @@ def call_ollama(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any
     return _post_json(OLLAMA_CHAT_URL, payload, headers, cfg.timeout_s)
 
 
-def call_llm(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any]:
+def call_llm(
+    messages: list[dict[str, str]], cfg: LLMConfig, tools: list[dict] | None = None
+) -> dict[str, Any]:
     """Dispatch to the right backend with retries on transient errors.
 
     Retry policy (post-2026-06-06 fix for M2.5 rate-limit storm):
@@ -144,7 +151,7 @@ def call_llm(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any]:
     last_err: Exception | None = None
     for attempt in range(cfg.max_retries + 1):
         try:
-            return fn(messages, cfg)
+            return fn(messages, cfg, tools)
         except urllib.error.HTTPError as e:
             last_err = e
             if attempt < cfg.max_retries:
@@ -162,7 +169,7 @@ def call_llm(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any]:
                         except (TypeError, ValueError):
                             wait_s = 2.0**attempt
                     else:
-                        wait_s = 2.0 * (2.0 ** attempt)
+                        wait_s = 2.0 * (2.0**attempt)
                 elif 500 <= e.code < 600:
                     # Honor Retry-After for 503 as well
                     ra = (
@@ -174,9 +181,9 @@ def call_llm(messages: list[dict[str, str]], cfg: LLMConfig) -> dict[str, Any]:
                         try:
                             wait_s = float(ra)
                         except (TypeError, ValueError):
-                            wait_s = 2.0 * (2.0 ** attempt)
+                            wait_s = 2.0 * (2.0**attempt)
                     else:
-                        wait_s = 2.0 * (2.0 ** attempt)
+                        wait_s = 2.0 * (2.0**attempt)
                 else:
                     # 4xx other than 429 — do not retry, the request is malformed
                     break
@@ -201,6 +208,33 @@ def parse_response(text: str) -> tuple[int, int, bool]:
     exp_lines = sum(len(b.splitlines()) for b in exp_blocks)
     com_lines = sum(len(b.splitlines()) for b in com_blocks)
     return exp_lines, com_lines, done
+
+
+def parse_tool_calls(tool_calls: list[dict]) -> tuple[int, int, bool]:
+    """Extract (expansion_lines, compression_lines, is_done) from tool calls.
+
+    Expects tool_calls with function name 'engine_action' and arguments:
+    {
+        "expand": "string content",
+        "compress": "string content",
+        "done": boolean
+    }
+    """
+    for tc in tool_calls:
+        if tc.get("type") == "function":
+            func = tc.get("function", {})
+            if func.get("name") == "engine_action":
+                try:
+                    args = json.loads(func.get("arguments", "{}"))
+                    expand_text = args.get("expand", "")
+                    compress_text = args.get("compress", "")
+                    done = args.get("done", False)
+                    exp_lines = len(expand_text.splitlines()) if expand_text else 0
+                    com_lines = len(compress_text.splitlines()) if compress_text else 0
+                    return exp_lines, com_lines, done
+                except json.JSONDecodeError:
+                    pass
+    return 0, 0, False
 
 
 # --- Engine bias -> prompt injection ----------------------------------------
@@ -239,6 +273,46 @@ Reply each turn with structured tags. Format:
 
 You may emit zero, one, or both of <expand> and <compress> per turn. Emit <done/>
 only when you are confident the work is finished and reviewed.
+{bias}\
+"""
+
+# Function calling tool schema for engine actions
+ENGINE_ACTION_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "engine_action",
+        "description": "Provide engine action for this step",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "expand": {
+                    "type": "string",
+                    "description": "New code, ideas, exploration, or forward progress (each line counts as 1 expand)",
+                },
+                "compress": {
+                    "type": "string",
+                    "description": "Review, refactor, cleanup, or backward progress (each line counts as 1 compress)",
+                },
+                "done": {
+                    "type": "boolean",
+                    "description": "True if task is complete and ready for NATURAL exit",
+                },
+            },
+            "required": ["expand", "compress", "done"],
+        },
+    },
+}
+
+SYSTEM_PROMPT_TEMPLATE_FC = """\
+You are working on this task:
+{task}
+
+Use the engine_action tool to provide your action for this step.
+- expand: new code, ideas, exploration, or forward progress
+- compress: review, refactor, cleanup, or backward progress  
+- done: true if task is complete and ready for NATURAL exit
+
+The engine uses your expand/compress counts to update its physics state.
 {bias}\
 """
 
@@ -324,12 +398,168 @@ def make_step_fn(
     return step_fn
 
 
+# --- Function calling step function -----------------------------------------
+
+
+def make_step_fn_function_calling(
+    task: str,
+    cfg: LLMConfig,
+    use_engine: bool,
+    get_signal: Callable[[], Any] | None = None,
+    tools: list[dict[str, Any]] | None = None,
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Create step function using function calling (tool use) instead of tag parsing.
+
+    Mirrors make_step_fn signature and behavior so it is a drop-in replacement
+    for the gate4_runner call site:
+        - Maintains conversation history (capped at 6 messages)
+        - Dynamically injects engine bias per step via get_signal()
+        - Returns same dict format: text, x, y, is_done, latency_s, raw, tool_calls
+        - Falls back to tag parsing if model doesn't emit tool calls
+          (graceful degradation for non-tool-supporting models)
+
+    Parameters
+    ----------
+    tools : list[dict] | None
+        Tool schemas to pass to the LLM. If None, defaults to [ENGINE_ACTION_TOOL].
+        For benchmark-specific schemas (e.g. SWE-bench needs a `patch` field),
+        pass a custom schema here. Multiple tools can be passed.
+    """
+    if tools is None:
+        tools = [ENGINE_ACTION_TOOL]
+    history: list[dict[str, str]] = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT_TEMPLATE_FC.format(task=task, bias=""),
+        }
+    ]
+
+    def step_fn(obs: dict[str, Any]) -> dict[str, Any]:
+        # Build bias phrase from current engine signal (if used).
+        # Reuse the same bias_phrase_for_signal() as make_step_fn so both
+        # step_fns inject identical bias text — paired A/B is exact.
+        bias = ""
+        if use_engine and get_signal is not None:
+            try:
+                sig = get_signal()
+                if sig is not None:
+                    bias = bias_phrase_for_signal(getattr(sig, "target_u", 0.0))
+            except Exception:
+                bias = ""  # never let engine errors break the LLM call
+
+        # Rewrite system message with current bias (cheap, no message tree)
+        history[0] = {
+            "role": "system",
+            "content": SYSTEM_PROMPT_TEMPLATE_FC.format(
+                task=task, bias=(" " + bias) if bias else ""
+            ),
+        }
+
+        # User prompt nudges the LLM with the most recent observation
+        user_msg = (
+            f"step={obs.get('step_count', 0)} "
+            f"x={obs.get('x', 0.0):.1f} y={obs.get('y', 0.0):.1f} "
+            f"phase={obs.get('phase', 0.0):.2f}. Continue."
+        )
+        messages = history + [{"role": "user", "content": user_msg}]
+
+        # Call LLM with function calling
+        t0 = time.time()
+        raw = call_llm(messages, cfg, tools=tools)
+        dt = time.time() - t0
+
+        # Extract text and tool calls. Reasoning models (e.g. MiniMax-M2.5) sometimes
+        # return content=null and stash the actual answer in reasoning_content.
+        if cfg.backend == "chutes":
+            msg = raw["choices"][0]["message"]
+            text = msg.get("content") or msg.get("reasoning_content") or ""
+            tool_calls = msg.get("tool_calls", []) or []
+        else:
+            msg = raw.get("message", {})
+            text = msg.get("content", "")
+            tool_calls = msg.get("tool_calls", []) or []
+
+        # Parse tool calls first (function calling path)
+        exp, com, done = parse_tool_calls(tool_calls)
+
+        # Fallback to text parsing if no tool calls (tag parsing path).
+        # This is the "graceful degradation" guarantee: if the model
+        # emits <expand>/<compress>/<done> tags instead of a tool call,
+        # we still get correct x/y/done counts. Tag parsing and tool
+        # calls use the same accumulator, so the engine update is identical.
+        if exp == 0 and com == 0 and not done:
+            exp, com, done = parse_response(text)
+
+        # Push assistant turn into history (capped, to keep prompts small)
+        history.append({"role": "assistant", "content": text})
+        if len(history) > 6:
+            # keep system + last 4 turns
+            del history[1:-4]
+
+        return {
+            "text": text,
+            "x": float(exp),
+            "y": float(com),
+            "is_done": done,
+            "latency_s": dt,
+            "raw": raw,
+            "tool_calls": tool_calls,
+        }
+
+    return step_fn
+
+
+# --- Step-fn factory selector -----------------------------------------------
+#
+# v3.4: paired A/B framework. Both step_fn factories share the same call
+# signature (task, cfg, use_engine, get_signal) and the same return contract
+# ({text, x, y, is_done, latency_s, raw, ...}). The factory selector lets
+# gate4_runner choose per-condition which path to exercise, so the A/B is
+# apples-to-apples (same model, same scenario, same seed — only the parsing
+# path differs).
+
+
+def make_step_fn_auto(
+    task: str,
+    cfg: LLMConfig,
+    use_engine: bool,
+    get_signal: Callable[[], Any] | None = None,
+    mode: str = "tags",
+    tools: list[dict[str, Any]] | None = None,
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Select step_fn factory by mode.
+
+    Parameters
+    ----------
+    mode : str
+        "tags"              -> make_step_fn (regex parsing, universal compat)
+        "function_calling"  -> make_step_fn_function_calling (structured JSON)
+    tools : list[dict] | None
+        Tool schemas to pass to the LLM (only used in function_calling mode).
+        If None, defaults to [ENGINE_ACTION_TOOL]. For benchmark-specific
+        schemas (e.g. SWE-bench needs a `patch` field), pass a custom schema
+        here. Ignored in tags mode.
+
+    The selector is the SINGLE dispatch point. Tests pin both modes; the
+    runner picks one per condition. New modes (e.g. "json_mode") plug in here.
+    """
+    if mode == "function_calling":
+        return make_step_fn_function_calling(
+            task, cfg, use_engine, get_signal, tools=tools
+        )
+    if mode == "tags":
+        return make_step_fn(task, cfg, use_engine, get_signal)
+    raise ValueError(
+        f"Unknown step_fn mode: {mode!r}. Use 'tags' or 'function_calling'."
+    )
+
+
 # --- Self-test (manual only) -----------------------------------------------
 
 if __name__ == "__main__":
     print("LLM TaskKernel module loaded. Use gate4_runner.py to run scenarios.")
     print(f"Chutes URL: {CHAT_COMPLETIONS_URL}")
-    print(f"Ollama URL: {OLLAMA_CHAT_URL}")
+    print(f"Ollama URL: {OLLAMA_URL}")
     print(
         "Set CHUTES_API_KEY and OLLAMA_CLOUD_KEY in .env or env vars before calling call_llm()."
     )

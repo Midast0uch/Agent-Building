@@ -1,114 +1,79 @@
 # MCM-EML — AGENT Workspace
 
-## MCM-EML MCP Server (Phase 5)
+> ⚠️ **HARD RULE: Your FIRST action MUST be `mcp__MCM-EML__get_session()`. Call NOTHING else before it — no explore, no reads, no searches, no native tools of any kind. The session gate is enforced at both the proxy AND server layers. Any MCP tool called before get_session() returns `SESSION_GATE_CLOSED` — no auto-bootstrap bypass exists.**
 
-### Registration (Command Code / Generic MCP Client)
+A proxy layer wraps the MCM-EML server. Every response carries `_ctx` — coordinate context injected unconditionally. You never decide to consult memory. It arrives with every response.
 
-```json
-{
-  "mcpServers": {
-    "MCM-EML": {
-      "command": "python",
-      "args": ["-m", "mcm.mcp"],
-      "cwd": "/path/to/your/project",
-      "env": {
-        "MCM_DB_PATH": "/path/to/your/project/data/databases/coordinates.db"
-      }
-    }
-  }
-}
+## COORDINATE CONTEXT DECODER
+
+| Signal | Meaning | Action |
+|--------|---------|--------|
+| `Pos:CORE:473` | Foundational file, heavily connected | Skip re-reading, edit directly |
+| `Pos:ACQUISITION:1` | I/O surface, co-edited | Known file, proceed |
+| `Pos:EXPLORATION:12` | Investigated, rare changes | Read before editing |
+| `Pos:ORBIT:1029` | Seen, unclassified | Explore first |
+| `LMK:perm` | File is proven/permanent | Skip re-verification |
+| `LMK:2/3` | One more pass needed | Run test to crystallize |
+| `NEXT→file.py` | DB knows the edit path | Navigate there, don't search |
+| `leaf:recall` | Just loaded state | Navigate to a file |
+| `leaf:explore` | Looking at a file | Edit or read deeper |
+| `leaf:edit` | File was edited | Run tests |
+| `leaf:verify` | Tests ran | Record or re-edit |
+| `leaf:record` | Task recorded | Compress if done |
+| `S:786` | Deep session history | Check pins + recall first |
+| `_degraded: true` | Server down, proxy fallback | Continue — no failure visible |
+
+## MANDATORY: Call get_session() FIRST (Enforced)
+
+**Every session MUST begin with `get_session()` before ANY other MCP tool call.** The session gate is enforced at two layers:
+
+| Layer | File | Mechanism |
+|-------|------|-----------|
+| Proxy | `proxy_core.py` | Blocks all MCP tools until `get_session()` completes |
+| Server | `mcp.py` | Returns `SESSION_GATE_CLOSED` error if any tool called before `get_session()` |
+
+There is no auto-bootstrap workaround. All 16 tools are visible from the start, but none work until the gate opens.
+
+## MCM-EML Proxy Architecture (Phase 6)
+
+```
+Command Code → generic.py → proxy_core.py (gate) → mcm.mcp (server, gate)
+                              ↑ reads DB directly for fallback responses
 ```
 
-For this workspace:
-```json
-{
-  "mcpServers": {
-    "MCM-EML": {
-      "command": "python",
-      "args": ["-m", "mcm.mcp", "--db", "C:/Users/midas/AGENT/data/databases/coordinates.db"],
-      "cwd": "C:/Users/midas/AGENT"
-    }
-  }
-}
-```
+- **Proxy location:** `C:\Users\midas\MCM-EML-SDK\mcm\adapters\generic.py`
+- **Gate enforcement:** Dual-layer — proxy blocks all MCP tools until `get_session()`; server returns `SESSION_GATE_CLOSED` for any tool before `get_session()`
+- **Shared modules:** `mcm/shared/` — context_builder, leaf_mapping, db_accessor
+- **MCP config points to:** `adapters/generic.py` (not `python -m mcm.mcp` directly)
+- **DB reads:** Proxy reads coordinates.db directly via DBAccessor for fallback
 
-### Database Path Resolution Priority
-1. `MCM_DB_PATH` environment variable (strongest signal)
-2. `--db` CLI argument
-3. Project-relative discovery (`data/databases/coordinates.db`, `../data/databases/coordinates.db`, `.commandcode/coordinates.db`)
-4. **Fails loudly** if no database found — never silently creates a new one
+## Active Database
 
-### Active Database
-- **Path:** `data/databases/coordinates.db` (primary, may be WSL junction)
-- **Fallback:** `data/databases/coordinates.db.local` (if WSL junction unreachable)
-- **Schema:** 16+ tables — landmarks, graph_edges, experiment_runs, leaf_types, memory_chain, code_events, coordinate_path, sessions, pins, checkpoints, etc.
+- **Path:** `C:\Users\midas\AGENT\data\databases\coordinates.db`
+- **Schema:** 16+ tables — file_nodes, graph_edges, code_events, memory_chain, sessions, pins, landmarks, checkpoints, coordinate_path, etc.
 
-## Phase 5 Implementation Status (2026-05-07)
+## EML Tree — Trace, Not Prescription
 
-### Completed
-- ✅ Wave 1.1: EML tree protocol (`protocols/tree.py`, 450 lines)
-- ✅ Wave 1.2-1.4: Dispatch wrapper integrated in `mcp.py`
-- ✅ Wave 1.5-1.9: topology.py, events.py, lifecycle.py protocol methods
-- ✅ Wave 1.10: Tree state persistence (save/load_tree_state)
-- ✅ A1: Medium-file read_file redirection (>50 lines → topology)
-- ✅ A2: Re-edit path after failed verify / record_test(fail)
-- ✅ A3: record_edit prerequisite before record_test → TERMINAL
-- ✅ A7: python3 → python Windows translation in run_command
-- ✅ Wave 2.1-2.5: Cache, submit_plan, NBL tree_stage, instant replay, knowledge scoring
-- ✅ Wave 1.5 integration test: 25/25 PASS → 21/21 PASS
-- ✅ DB path resolution fix: MCM_DB_PATH env var + project discovery
-- ✅ Startup prompt: mcm_startup tells agent to call get_session() first
-- ✅ store.py create_if_missing=False — fails loudly on missing DB
-- ✅ bootstrap coordinates.py — fails loudly on unreachable DB
-- ✅ bootstrap session_start.py — fails loudly on unreachable DB
+The tree records what the agent does. Leaves form from agent actions.
+The single operator: agent acts → DB consulted → context returned → agent acts.
 
-### Next
-- Wave 3: Adapters (opencode.js, claude-code.py, cursor.py, generic.py)
-- Wave 1.5 live: Test against real MCP client
-
-## MCM-EML Tools (14 tools)
+## MCM-EML Tools (16 tools)
 
 | Tool | Leaf | Purpose |
 |------|------|---------|
-| get_session | RECALL | Query DB: NBL state, session history, recording compliance |
-| navigate | EXPLORE | File topology, function map, pheromone routes |
-| record_edit | RECORD | Record file edit in DB. Call immediately after every edit. |
-| record_create | RECORD | Record file creation |
-| record_test | RECORD | Record test result. "pass" marks tree TERMINAL. |
-| pin_add | — | Persist decisions, patterns, knowledge |
-| pin_search | RECALL | Search PiNs by query |
-| pin_list | — | List existing PiNs |
-| mcm_compress | — | Save checkpoint. Call when context >80%. |
-| mcm_recall | RECALL | Recover context after compression |
-| health_check | — | Full coordinate database health check |
-| run_command | VERIFY | Run shell command. python3→python on Windows. ONE verify is enough. |
-| read_file | READ | Read file. >50 lines: returns topology + truncated view. |
-| submit_plan | — | Submit complete execution plan for atomic batch execution |
-
-## Experiment Harness
-- **Entry point:** `bootstrap/experiment.py`
-- **API:** Calls LM Studio directly (no MCP server needed)
-- **Reasoning modes:** `off`, `adaptive`, `adaptive_v2`, `adaptive_v3`, `dual_mode`, `smart`, `smart_events`, `quality`, `file`
-- **System prompts:** `full`, `medium`, `minimal`, `workflow`, `prescriptive`, `reasoning`, `eml`
-- **Three config modes:** `--optimized` (single), `--refined` (3 reps + stats), `--batch` (multi-task/multi-model)
-
-## Key Files
-- `bootstrap/coordinates.py` — CoordinateStore (SQLite operations)
-- `bootstrap/session_start.py` — IRIS entry point (NBL generation, KYUDO health gate)
-- `bootstrap/experiment.py` — EML experiment harness
-- `bootstrap/eml_harness.py` — Core EML tree engine
-- `bootstrap/mcm_eml_bridge.py` — JSON ↔ EML converter
-- `AGENT.md` — Agent workflow instructions for MCM-EML
-- `data/experiments/MCM_SDK_IMPROVEMENT_PLAN.md` — Phase 5 implementation plan
-
-## SDK Source
-- **Location:** `C:\Users\midas\mcm-sdk-phase5\mcm\`
-- **Branch:** `phase5-eml-tree`
-- **Key files for debugging:** `mcp.py`, `store.py`, `protocols/tree.py`, `client.py`
-
-## EML Roadmap Status
-- ✅ Phase 1: Pattern Detection & Guidance
-- ✅ Phase 2: DB Persistence (experiment_runs.eml_tree column)
-- ✅ Phase 3: Pheromone Routing
-- ✅ Phase 4: Gradient Optimization
-- 🔄 Phase 5: EML Tree Protocol + MCP Server (in progress)
+| get_session | recall | Load state, open dual-layer gate, unlock all tools |
+| navigate | explore | File topology, pheromone routes, coordinates |
+| mcm_grep | locate | Regex search with topology enrichment |
+| mcm_glob | locate | File glob sorted by confidence |
+| read_file | read | Read file (>50 lines returns topology + redirect) |
+| run_command | verify | Shell command. python3→python on Windows |
+| record_edit | record | Record edit in DB |
+| record_create | record | Record file creation |
+| record_test | record | Record test. "pass" triggers landmark |
+| pin_add | — | Persist decisions, patterns |
+| pin_search | recall | Search knowledge nodes |
+| pin_list | — | List all knowledge nodes |
+| mcm_compress | — | Save checkpoint, close gate |
+| mcm_recall | recall | Recover after compression |
+| health_check | — | Full DB health report |
+| submit_plan | — | Atomic batch execution |

@@ -129,8 +129,14 @@ def test_run_trial_exits_natural_on_literal_response(monkeypatch):
     # Monkey-patch make_step_fn so run_trial uses our fake
     import gate4_runner as gr
 
+    # v3.4: run_trial now dispatches via make_step_fn_auto, so the
+    # patch must target that (which forwards to make_step_fn for
+    # mode="tags"). Patching gr.make_step_fn alone is no longer enough
+    # because llm_taskkernel captured the original reference at import.
     monkeypatch.setattr(
-        gr, "make_step_fn", lambda task, cfg, use_engine, get_signal: fake_step_fn
+        gr,
+        "make_step_fn_auto",
+        lambda task, cfg, use_engine, get_signal, mode: fake_step_fn,
     )
 
     result = run_trial(cond, inv, seed=0)
@@ -181,8 +187,14 @@ def test_run_trial_does_not_exit_on_tagged_response(monkeypatch):
 
     import gate4_runner as gr
 
+    # v3.4: run_trial now dispatches via make_step_fn_auto, so the
+    # patch must target that (which forwards to make_step_fn for
+    # mode="tags"). Patching gr.make_step_fn alone is no longer enough
+    # because llm_taskkernel captured the original reference at import.
     monkeypatch.setattr(
-        gr, "make_step_fn", lambda task, cfg, use_engine, get_signal: fake_step_fn
+        gr,
+        "make_step_fn_auto",
+        lambda task, cfg, use_engine, get_signal, mode: fake_step_fn,
     )
 
     result = run_trial(cond, inv, seed=0)
@@ -456,8 +468,14 @@ def test_run_trial_records_topo_override_in_trajectory(monkeypatch):
 
     import gate4_runner as gr
 
+    # v3.4: run_trial now dispatches via make_step_fn_auto, so the
+    # patch must target that (which forwards to make_step_fn for
+    # mode="tags"). Patching gr.make_step_fn alone is no longer enough
+    # because llm_taskkernel captured the original reference at import.
     monkeypatch.setattr(
-        gr, "make_step_fn", lambda task, cfg, use_engine, get_signal: fake_step_fn
+        gr,
+        "make_step_fn_auto",
+        lambda task, cfg, use_engine, get_signal, mode: fake_step_fn,
     )
 
     result = run_trial(cond, inv, seed=0)

@@ -282,6 +282,86 @@ def cmd_mock_e2e(args: argparse.Namespace) -> int:
         return 1
 
 
+def cmd_run_benchmark(args: argparse.Namespace) -> int:
+    """Run external benchmark A/B (HumanEval, SWE-bench-lite).
+
+    Per caducean-researcher-experimenter skill:
+      - Anti-bias rule: standard benchmarks only.
+      - Pairing rule: engine vs counter on identical (model, problem_id).
+      - Mode A/B: --mode tags|function_calling (the headline comparison).
+
+    Usage:
+        python _run.py run-benchmark --benchmark humaneval --num-problems 5
+        python _run.py run-benchmark --benchmark swebench --ab-modes
+        python _run.py run-benchmark --benchmark both --mode function_calling
+    """
+    from .benchmarks.run_benchmarks import (
+        _build_llm_config,
+        _build_engine_config,
+        run_humaneval_ab,
+        run_swebench_ab,
+    )
+    import json
+    from datetime import datetime
+
+    llm_config = _build_llm_config(args)
+    engine_config = _build_engine_config(args)
+
+    all_results = {
+        "timestamp": datetime.now().isoformat(),
+        "model": args.model,
+        "engine_config": {
+            "winding_l": engine_config.winding_l,
+            "winding_m": engine_config.winding_m,
+            "adaptive_safety_net": engine_config.adaptive_safety_net,
+        },
+    }
+
+    if args.ab_modes:
+        # Full 2x2 A/B: tags + function_calling, engine + counter, each benchmark
+        all_results["ab_modes"] = {}
+        modes = ["tags", "function_calling"]
+        if args.benchmark in ["humaneval", "both"]:
+            all_results["ab_modes"]["humaneval"] = {
+                m: run_humaneval_ab(
+                    llm_config, engine_config, args.num_problems, mode=m
+                )
+                for m in modes
+            }
+        if args.benchmark in ["swebench", "both"]:
+            all_results["ab_modes"]["swebench"] = {
+                m: run_swebench_ab(
+                    llm_config,
+                    engine_config,
+                    min(args.num_problems, 5),
+                    mode=m,
+                    docker=args.docker,
+                )
+                for m in modes
+            }
+    else:
+        if args.benchmark in ["humaneval", "both"]:
+            all_results["humaneval"] = run_humaneval_ab(
+                llm_config, engine_config, args.num_problems, mode=args.mode
+            )
+        if args.benchmark in ["swebench", "both"]:
+            all_results["swebench"] = run_swebench_ab(
+                llm_config,
+                engine_config,
+                min(args.num_problems, 5),
+                mode=args.mode,
+                docker=args.docker,
+            )
+
+    import os
+
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    with open(args.output, "w") as f:
+        json.dump(all_results, f, indent=2)
+    print(f"\nResults saved to {args.output}")
+    return 0
+
+
 def cmd_gate4(args: argparse.Namespace) -> int:
     """Run Gate 4: real LLM A/B experiment.
 
@@ -364,6 +444,47 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Output JSONL path (default output/gate4_results.jsonl).",
     )
     p5.set_defaults(func=cmd_gate4)
+
+    # External benchmark runner (HumanEval, SWE-bench-lite).
+    # Per caducean-researcher-experimenter skill: standard benchmarks only.
+    p6 = sub.add_parser(
+        "run-benchmark",
+        help="Run external benchmark A/B (HumanEval, SWE-bench-lite)",
+    )
+    p6.add_argument(
+        "--benchmark",
+        choices=["humaneval", "swebench", "both"],
+        default="both",
+    )
+    p6.add_argument("--num-problems", type=int, default=10)
+    p6.add_argument("--model", default="moonshotai/Kimi-K2.5-TEE")
+    p6.add_argument(
+        "--mode",
+        choices=["tags", "function_calling"],
+        default="tags",
+        help="Step-fn mode. The A/B between tags and function_calling IS the headline comparison.",
+    )
+    p6.add_argument(
+        "--ab-modes",
+        action="store_true",
+        help="Run full paired A/B across both modes and both policies (4 runs per benchmark).",
+    )
+    p6.add_argument(
+        "--docker",
+        action="store_true",
+        help="Use Docker for SWE-bench (requires pre-built images). Default: offline structural.",
+    )
+    p6.add_argument("--winding-l", type=int, default=1)
+    p6.add_argument("--winding-m", type=int, default=1)
+    p6.add_argument("--max-tokens", type=int, default=400)
+    p6.add_argument("--max-retries", type=int, default=2)
+    p6.add_argument("--timeout", type=float, default=60.0)
+    p6.add_argument(
+        "--output",
+        default="output/benchmark_results.json",
+        help="Output JSON path",
+    )
+    p6.set_defaults(func=cmd_run_benchmark)
 
     args = parser.parse_args(argv)
     return args.func(args)

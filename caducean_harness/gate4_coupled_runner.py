@@ -283,6 +283,18 @@ COUPLED_CONDITION_PRESETS = {
     "coupled_2_1_3_3_gemma4": lambda: make_coupled_mixed(
         "coupled_2_1_3_3_gemma4", 2, 1, 3, 3
     ),
+    # --- kimi25 variants (not rate limited) ---
+    "coupled_3_3_kimi25": lambda: make_coupled_pair("coupled_3_3_kimi25", 3, 3),
+    "coupled_1_1_kimi25": lambda: make_coupled_pair("coupled_1_1_kimi25", 1, 1),
+    "coupled_trio_3_3_kimi25": lambda: make_coupled_trio(
+        "coupled_trio_3_3_kimi25", 3, 3
+    ),
+    "coupled_1_1_3_3_kimi25": lambda: make_coupled_mixed(
+        "coupled_1_1_3_3_kimi25", 1, 1, 3, 3
+    ),
+    "coupled_2_1_3_3_kimi25": lambda: make_coupled_mixed(
+        "coupled_2_1_3_3_kimi25", 2, 1, 3, 3
+    ),
 }
 
 
@@ -391,6 +403,9 @@ def run_coupled_trial(
                 winding_m=first.winding_m,
                 topo_drift_threshold=topo_threshold,
                 topo_drift_steps=topo_steps,
+                adaptive_safety_net=adaptive_safety_net,
+                acceleration_threshold=0.02,
+                velocity_history_len=5,
             )
         )
         baseline = engine.config.eml_baseline
