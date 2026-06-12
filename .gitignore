@@ -28,3 +28,8 @@ bootstrap/coordinates.db.backup
 secrets/
 *.secret
 *.key
+
+# Chrome DevTools heap snapshots contain in-memory secrets (env vars, tokens, keys).
+# Past leak: OpenRouter key embedded in 4 heapsnapshot files across 65 commits.
+# Never commit these again — extract text summaries to the repo instead.
+*.heapsnapshot
